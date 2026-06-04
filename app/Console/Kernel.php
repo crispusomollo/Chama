@@ -12,7 +12,8 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // we will add automation here later
+        $schedule->command('chama:run-cycle')->monthly();
+        $schedule->command('loans:update-overdue')->daily();
     }
 
     /**
@@ -25,8 +26,4 @@ class Kernel extends ConsoleKernel
         require base_path('routes/console.php');
     }
 
-    protected function schedule(Schedule $schedule): void
-    {
-    $schedule->command('chama:run-cycle')->monthly();
-    }
 }

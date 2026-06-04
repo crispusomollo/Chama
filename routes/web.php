@@ -79,11 +79,12 @@ Route::middleware(['auth'])->group(function () {
     |--------------------------------------------------------------------------
     | Contributions
     |--------------------------------------------------------------------------
-    */
+    
     Route::get('/contributions/arrears', [
         ContributionController::class,
         'arrearsDashboard'
     ])->name('contributions.arrears');
+    */
 
 
     /*
@@ -227,10 +228,10 @@ Route::middleware(['auth'])->group(function () {
 |--------------------------------------------------------------------------
 */
 
-    Route::get(
+    /*Route::get(
         '/contributions/statements/member',
         [ContributionController::class, 'memberStatement']
-    )->name('contributions.statement');
+    )->name('contributions.member.statement'); //note this*/
 
     Route::get(
         '/contributions/reports/treasurer',
