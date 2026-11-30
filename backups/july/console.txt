@@ -1,0 +1,226 @@
+--- START: app/Console/Commands/FixLegacyContributionSchedules.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\ContributionSchedule;
+use App\Services\RuleService;
+
+class FixLegacyContributionSchedules extends Command
+{
+    protected $signature = 'fix:schedules';
+    protected $description = 'Fix legacy contribution schedules with rule-based values';
+
+    public function handle()
+    {
+        $this->info("Starting schedule repair...");
+
+        $schedules = ContributionSchedule::whereNull('rule_id')
+            ->orWhere('rule_id', 0)
+            ->get();
+
+        $count = 0;
+
+        foreach ($schedules as $schedule) {
+
+            $rule = RuleService::forPeriod($schedule->period);
+
+            if (!$rule) {
+                $this->warn("No rule found for period {$schedule->period}");
+                continue;
+            }
+
+            $schedule->rule_id = $rule->id;
+
+            $schedule->expected_amount = $rule->monthly_contribution;
+
+            $schedule->balance =
+                $rule->monthly_contribution - $schedule->paid_amount;
+
+            if ($schedule->balance <= 0) {
+                $schedule->status = 'paid';
+                $schedule->balance = 0;
+            } elseif ($schedule->paid_amount > 0) {
+                $schedule->status = 'partial';
+            } else {
+                $schedule->status = 'pending';
+            }
+
+            $schedule->save();
+
+            $count++;
+        }
+
+        $this->info("Updated {$count} schedules successfully.");
+    }
+}
+-e 
+--- END: app/Console/Commands/FixLegacyContributionSchedules.php ---
+
+--- START: app/Console/Commands/RunContributionCycle.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Services\ContributionEngineService;
+
+class RunContributionCycle extends Command
+{
+    protected $signature = 'chama:run-cycle';
+
+    protected $description =
+        'Generate and update monthly contribution cycles';
+
+    public function handle()
+    {
+        $service = new ContributionEngineService();
+
+        $service->generateMonthlySchedules();
+
+        $service->processArrears();
+
+        $this->info(
+            'Contribution cycle executed successfully.'
+        );
+
+        return self::SUCCESS;
+    }
+}-e 
+--- END: app/Console/Commands/RunContributionCycle.php ---
+
+--- START: app/Console/Commands/UpdateOverdueLoans.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Loan;
+
+class UpdateOverdueLoans extends Command
+{
+    /**
+     * Command signature.
+     */
+    protected $signature = 'loans:update-overdue';
+
+    /**
+     * Command description.
+     */
+    protected $description =
+        'Automatically mark overdue loans';
+
+    /**
+     * Execute command.
+     */
+    public function handle()
+    {
+        /*
+        |------------------------------------------------------------------
+        | FIND EXPIRED ACTIVE LOANS
+        |------------------------------------------------------------------
+        */
+
+        $loans = Loan::whereIn('loan_status', [
+
+                'active',
+                'ongoing',
+
+            ])
+            ->whereDate('due_date', '<', now())
+            ->where('balance', '>', 0)
+            ->get();
+
+        $updated = 0;
+
+        foreach ($loans as $loan) {
+
+            $loan->update([
+
+                'loan_status' => 'overdue',
+
+            ]);
+
+            $updated++;
+        }
+
+        $this->info(
+
+            "{$updated} loan(s) marked overdue."
+
+        );
+
+        return Command::SUCCESS;
+    }
+}
+-e 
+--- END: app/Console/Commands/UpdateOverdueLoans.php ---
+
+--- START: app/Console/Commands/GenerateMonthlyContributions.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\ContributionAutomationService;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+
+#[Signature('app:generate-monthly-contributions')]
+#[Description('Command description')]
+
+class GenerateMonthlyContributions extends Command
+{
+
+    protected $signature = 'chama:generate-contributions';
+
+    protected $description = 'Generate monthly contribution expectations for all members';
+    
+    /**
+     * Execute the console command.
+     */
+    public function handle()
+    {
+        $service = new ContributionAutomationService();
+        $service->generateMonthlyContributions();
+
+        $this->info('Monthly contributions generated successfully.');
+    }
+}
+-e 
+--- END: app/Console/Commands/GenerateMonthlyContributions.php ---
+
+--- START: app/Console/Kernel.php ---
+<?php
+
+namespace App\Console;
+
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
+
+class Kernel extends ConsoleKernel
+{
+    /**
+     * Define the application's command schedule.
+     */
+    protected function schedule(Schedule $schedule): void
+    {
+        $schedule->command('chama:run-cycle')->monthly();
+        $schedule->command('loans:update-overdue')->daily();
+    }
+
+    /**
+     * Register the commands for the application.
+     */
+    protected function commands(): void
+    {
+        $this->load(__DIR__.'/Commands');
+
+        require base_path('routes/console.php');
+    }
+
+}
+-e 
+--- END: app/Console/Kernel.php ---
+

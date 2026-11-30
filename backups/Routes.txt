@@ -1,0 +1,381 @@
+--- START: routes/console.php ---
+<?php
+
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('inspire', function () {
+    $this->comment(Inspiring::quote());
+})->purpose('Display an inspiring quote');
+
+// 1. Overdue Status Evaluator Task Clock
+Schedule::command('loans:update-overdue')
+    ->daily();
+
+// 2. ACTIVE AUTOMATED REMINDERS SMS AUTOMATION DAEMON
+// Fires automatically every single day at 8:00 AM to notify members safely
+Schedule::command('loans:send-sms-reminders')
+    ->dailyAt('08:00');
+
+// 3. SCHEDULED SWEEP AUTOMATION: Runs the 90-day default check every night at midnight cleanly
+Schedule::command('chama:auto-deactivate-arrears')->dailyAt('00:00');
+
+// 4. AUTOMATED SECURE BACKUP CRON: Triggers the backup and pruning routine every night at 12:05 AM cleanly
+Schedule::command('chama:backup')->dailyAt('00:05');
+-e 
+--- END: routes/console.php ---
+
+--- START: routes/auth.php ---
+<?php
+
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\ConfirmablePasswordController;
+use App\Http\Controllers\Auth\EmailVerificationNotificationController;
+use App\Http\Controllers\Auth\EmailVerificationPromptController;
+use App\Http\Controllers\Auth\NewPasswordController;
+use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\Auth\VerifyEmailController;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware('guest')->group(function () {
+    Route::get('register', [RegisteredUserController::class, 'create'])
+        ->name('register');
+
+    Route::post('register', [RegisteredUserController::class, 'store']);
+
+    Route::get('login', [AuthenticatedSessionController::class, 'create'])
+        ->name('login');
+
+    Route::post('login', [AuthenticatedSessionController::class, 'store']);
+
+    Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
+        ->name('password.request');
+
+    Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
+        ->name('password.email');
+
+    Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
+        ->name('password.reset');
+
+    Route::post('reset-password', [NewPasswordController::class, 'store'])
+        ->name('password.store');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::get('verify-email', EmailVerificationPromptController::class)
+        ->name('verification.notice');
+
+    Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
+        ->middleware(['signed', 'throttle:6,1'])
+        ->name('verification.verify');
+
+    Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('verification.send');
+
+    Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])
+        ->name('password.confirm');
+
+    Route::post('confirm-password', [ConfirmablePasswordController::class, 'store']);
+
+    Route::put('password', [PasswordController::class, 'update'])->name('password.update');
+
+    Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])
+        ->name('logout');
+});
+-e 
+--- END: routes/auth.php ---
+
+--- START: routes/web.php ---
+<?php
+
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\BorrowerController;
+use App\Http\Controllers\LoanController;
+use App\Http\Controllers\ContributionController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RepaymentController;
+use App\Http\Controllers\InsuranceLedgerController;
+use App\Http\Controllers\ShareLedgerController;
+use App\Http\Controllers\LedgerController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SystemRuleController;
+use App\Http\Controllers\WelfareClaimController;
+use Illuminate\Support\Facades\DB;
+
+/*
+|--------------------------------------------------------------------------
+| Public & Health Utility Routes
+|--------------------------------------------------------------------------
+*/
+Route::get('/', function () { return view('welcome'); });
+Route::get('/ping', function () { return 'pong'; });
+Route::get('/test', function () { return 'working'; });
+
+Route::get('/health', function () {
+    DB::connection()->getPdo();
+    return response()->json(['status' => 'ok']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Authenticated ERP Application System
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth'])->group(function () {
+
+    /*
+    |--------------------------------------------------------------------------
+    | 1. Dashboard Landing
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    /*
+    |--------------------------------------------------------------------------
+    | 2. Members Management Workspace (ORDER FIX: Static rules placed first!)
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/borrowers/master-register', [BorrowerController::class, 'masterRegister'])->name('borrowers.master_register');
+    Route::get('/borrowers/credit-rankings', [BorrowerController::class, 'rankings'])->name('borrowers.rankings');
+    Route::get('/borrowers/export/pdf', [BorrowerController::class, 'downloadMembersPdf'])->name('borrowers.export.pdf');
+
+    Route::get('/borrowers/{id}/exit-preview', [App\Http\Controllers\MemberExitController::class, 'preview'])->name('borrowers.exit.preview');
+    Route::post('/borrowers/{id}/exit-confirm', [App\Http\Controllers\MemberExitController::class, 'processExit'])->name('borrowers.exit.confirm');
+    Route::get('/borrowers/{id}/exit-pdf', [\App\Http\Controllers\MemberExitController::class, 'downloadCertificatePdf'])->name('borrowers.exit.pdf');
+
+    // 🔍 Button 1 Endpoint: Initial Account Balance Metric Breakdown Sheet
+    Route::get('/borrowers/{id}/exit-preview', [\App\Http\Controllers\MemberExitController::class, 'preview'])->name('borrowers.exit.preview');
+    
+    // 📋 Button 2 Endpoint: Comprehensive Settlement Balance Sheet Voucher
+    Route::get('/borrowers/{id}/exit-voucher', [\App\Http\Controllers\MemberExitController::class, 'voucher'])->name('borrowers.exit.voucher');
+    
+    // Execution confirmation engine path links
+    Route::post('/borrowers/{id}/exit-confirm', [\App\Http\Controllers\MemberExitController::class, 'processExit'])->name('borrowers.exit.confirm');
+
+    // Primary Resource endpoints restricted by Spatie roles
+    Route::resource('borrowers', BorrowerController::class)->middleware('role:admin|secretary');
+
+        /*
+    |--------------------------------------------------------------------------
+    | 3. Contributions Engine
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/contributions/{contribution}/receipt', [ContributionController::class, 'receipt'])->name('contributions.receipt');
+    Route::get('/contributions/{id}/receipt', [ContributionController::class, 'receipt'])->name('contributions.receipt')->middleware(['auth']);
+    Route::get('/contributions/schedules', [ContributionController::class, 'schedules'])->name('contributions.schedules');
+    Route::get('/contributions/arrears', [ContributionController::class, 'arrearsDashboard'])->name('contributions.arrears');
+    Route::get('/contributions/ledger', [ContributionController::class, 'ledger'])->name('contributions.ledger');
+
+    Route::get('/contributions/{id}/edit', [ContributionController::class, 'edit'])->name('contributions.edit');
+    Route::put('/contributions/{id}/update', [ContributionController::class, 'update'])->name('contributions.update');
+    Route::post('/contributions/{id}/reverse', [ContributionController::class, 'reverseContribution'])->name('contributions.reverse');
+
+    Route::get('/contributions/member/{borrower}/statement', [ContributionController::class, 'memberStatement'])->name('contributions.member.statement');
+    
+    // --- YEARLY CONTRIBUTION MATRIX REPORT ENDPOINTS ---
+    Route::get('/contributions/yearly-summary', [\App\Http\Controllers\ContributionController::class, 'yearlySummaryReport'])->name('contributions.yearly_summary');
+    Route::get('/contributions/yearly-summary/excel', [\App\Http\Controllers\ContributionController::class, 'exportYearlySummaryExcel'])->name('contributions.yearly_summary.excel');
+    Route::get('/contributions/yearly-summary/pdf', [\App\Http\Controllers\ContributionController::class, 'exportYearlySummaryPdf'])->name('contributions.yearly_summary.pdf');
+
+    // Spreadsheet Extraction endpoints
+    Route::get('/contributions/export/excel', [ContributionController::class, 'exportExcel'])->name('contributions.export.excel');
+    Route::get('/contributions/export/styled-excel', [ContributionController::class, 'exportStyledExcel'])->name('contributions.export.styled');
+    Route::get('/contributions/export/pdf', [ContributionController::class, 'exportPdf'])->name('contributions.export.pdf');
+    Route::get('/contributions/reports/treasurer', [ContributionController::class, 'treasurerReport'])->name('contributions.treasurer');
+    Route::get('/contributions/reports/audit', [ContributionController::class, 'auditExport'])->name('contributions.audit');
+    Route::get('/contributions/schedules/export/pdf', [ContributionController::class, 'downloadSchedulesPdf'])->name('schedules.export.pdf');
+    Route::get('/contributions/analytics', [ContributionController::class, 'analytics'])->name('contributions.analytics');
+
+    Route::get('/contributions/export/arrears-excel', [ContributionController::class, 'exportArrearsExcel'])->name('contributions.arrears.excel');
+    Route::get('/contributions/export/arrears-pdf', [ContributionController::class, 'exportArrearsPdf'])->name('contributions.arrears.pdf');
+    
+    // 🚀 FIXED: Enforce middleware layers globally across the baseline Resource generator block
+    Route::resource('contributions', ContributionController::class)->middleware(['role:admin|treasurer', 'block.inactive.member']);
+
+    /*
+    |--------------------------------------------------------------------------
+    | 4. Loans Lifecycle Workspace
+    |--------------------------------------------------------------------------
+    */
+    // New Landing Sub-Desk Redirections
+    Route::get('/loans/list', [LoanController::class, 'listRegister'])->name('loans.list');
+    Route::get('/loans/arrears', [LoanController::class, 'arrearsDesk'])->name('loans.arrears');
+    Route::get('/loans/repayments', [LoanController::class, 'repaymentsDesk'])->name('loans.repayments');
+
+    Route::get('/loans/export/excel', [LoanController::class, 'exportMasterLoans'])->name('loans.export.excel');
+    Route::get('/loans/export/pdf', [LoanController::class, 'downloadLoansPdf'])->name('loans.export.pdf');
+
+    // EXPORTABLE MASTER LOANS LEDGER PATHS
+    Route::get('/financials/loans/master-ledger', [LoanController::class, 'masterLedgerReport'])->name('loans.master_ledger_report');
+    Route::get('/financials/contributions/master-ledger', [ContributionController::class, 'masterLedgerReport'])->name('contributions.master_ledger_report');
+
+    // UNIFIED MASTER CONTRIBUTIONS LEDGER FILTERS & EXPORT TIMELINES
+    Route::get('/financials/contributions/export-excel', [ContributionController::class, 'exportMasterLedgerExcel'])->name('contributions.export_ledger_excel');
+    Route::get('/financials/contributions/export-pdf', [ContributionController::class, 'exportMasterLedgerPdf'])->name('contributions.export_ledger_pdf');
+
+    Route::get('/financials/dividends', [\App\Http\Controllers\DividendController::class, 'index'])->name('dividends.index');
+    Route::post('/financials/dividends/disburse', [\App\Http\Controllers\DividendController::class, 'store'])->name('dividends.store');
+    Route::get('/financials/dividends/{id}', [\App\Http\Controllers\DividendController::class, 'show'])->name('dividends.show');
+
+    Route::get('/financials/dividends/{id}/export-excel', [\App\Http\Controllers\DividendController::class, 'exportExcel'])->name('dividends.export.excel');
+    Route::get('/financials/dividends/{id}/export-pdf', [\App\Http\Controllers\DividendController::class, 'exportPdf'])->name('dividends.export.pdf');
+
+    Route::get('/financials/expenses', [\App\Http\Controllers\ExpenseController::class, 'index'])->name('expenses.index');
+    //Route::post('/financials/expenses/store', [\App\Http\Controllers\ExpenseController::class, 'store'])->name('expenses.store');
+    Route::post('/financials/expenses/store', [\App\Http\Controllers\ExpenseController::class, 'store']) ->name('expenses.store') ->middleware(['block.locked.year']);
+    Route::delete('/financials/expenses/{id}', [\App\Http\Controllers\ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+    Route::get('/financials/expenses/export-excel', [\App\Http\Controllers\ExpenseController::class, 'exportExcel'])->name('expenses.export.excel');
+    Route::get('/financials/expenses/export-pdf', [\App\Http\Controllers\ExpenseController::class, 'exportPdf'])->name('expenses.export.pdf');
+    
+    Route::get('/year-end-closing', [\App\Http\Controllers\FinancialYearStateController::class, 'index'])->name('financials.year_close.index');
+    Route::post('/year-end-closing/lock', [\App\Http\Controllers\FinancialYearStateController::class, 'store'])->name('financials.year_close.lock');
+
+    Route::get('/loans/export/arrears', [LoanController::class, 'exportArrears'])->name('loans.export.arrears');
+    Route::get('/loans/export/repayments', [LoanController::class, 'exportRepaymentsHistory'])->name('loans.export.repayments');
+    Route::get('/loans/export/repayments-pdf', [LoanController::class, 'downloadRepaymentsPdf'])->name('loans.export.repayments_pdf');
+
+    Route::get('/repayments/create', [RepaymentController::class, 'create'])->name('repayments.create');
+    Route::get('/repayments/{id}', [RepaymentController::class, 'show'])->name('repayments.show');
+    Route::resource('repayments', RepaymentController::class)->except(['create', 'show']);
+    Route::get('/repayments/{id}/master-receipt', [RepaymentController::class, 'masterReceipt'])->name('repayments.master_receipt');
+    Route::get('/loans/{id}/schedule-view', [RepaymentController::class, 'loanScheduleTimeline'])->name('loans.schedule_view');
+
+    Route::get('/repayments/{id}', [RepaymentController::class, 'show'])->name('repayments.show');
+    Route::get('/repayments/{id}/receipt', [RepaymentController::class, 'receipt'])->name('repayments.receipt');
+    Route::resource('repayments', RepaymentController::class);
+    
+    // Core Workflow Approvals
+    Route::get('/loans/{loan}/schedule', [LoanController::class, 'schedule'])->name('loans.schedule');
+    Route::patch('/loans/{id}/approve', [LoanController::class, 'approve'])->name('loans.approve');
+    Route::patch('/loans/{id}/reject', [LoanController::class, 'reject'])->name('loans.reject');
+    Route::patch('/loans/{id}/disburse', [LoanController::class, 'disburse'])->name('loans.disburse');
+
+    Route::get('/deni-portal', [\App\Http\Controllers\DeniController::class, 'index'])->name('deni.index');
+    Route::get('/deni-portal/create', [\App\Http\Controllers\DeniController::class, 'create'])->name('deni.create');
+    Route::post('/deni-portal/store', [\App\Http\Controllers\DeniController::class, 'store'])->name('deni.store');
+    Route::post('/deni-portal/{id}/approve', [\App\Http\Controllers\DeniController::class, 'approve'])->name('deni.approve');
+    Route::post('/deni-portal/{id}/disburse', [\App\Http\Controllers\DeniController::class, 'disburse'])->name('deni.disburse');
+        
+    // Malipo Repayments Collection Nodes
+    Route::get('/deni-portal/malipo/create', [\App\Http\Controllers\DeniController::class, 'createMalipo'])->name('deni.malipo.create');
+    Route::post('/deni-portal/malipo/store', [\App\Http\Controllers\DeniController::class, 'storeMalipo'])->name('deni.malipo.store');
+    
+    Route::get('/system-settings-desk', [\App\Http\Controllers\MipangilioController::class, 'index'])->name('financials.mipangilio.index');
+    Route::post('/system-settings-desk/save', [\App\Http\Controllers\MipangilioController::class, 'update'])->name('financials.mipangilio.save');
+
+    // 🚀 FIXED: Enforce middleware layers globally across the baseline Resource generator block
+    Route::resource('loans', LoanController::class)->middleware(['role:admin|treasurer', 'block.inactive.member']);
+
+        /*
+    |--------------------------------------------------------------------------
+    | 5. Financials Control Hub (Unified Namespace Prefix)
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('financials')->group(function () {
+        
+        // Point link straight to your updated LedgerController financialsIndex method to compute audit rows
+        Route::get('/', [LedgerController::class, 'financialsIndex'])->name('financials.index');
+        
+        // Ledger Sub-desks Workspace
+        Route::get('/ledger-hub', [LedgerController::class, 'index'])->name('ledger.index');
+        Route::get('/ledger-hub/export/excel', [LedgerController::class, 'exportLedgerExcel'])->name('ledger.export.excel');
+        Route::get('/ledger-hub/export/pdf', [LedgerController::class, 'exportLedgerPdf'])->name('ledger.export.pdf');
+
+        // LOAN FUNDING RESERVE DISPATCH CHANNELS
+        Route::get('/ledger/loan-reserve', [LedgerController::class, 'loanReserveIndex'])->name('ledger.loan_reserve');
+        Route::post('/ledger/loan-reserve/inject', [LedgerController::class, 'injectReserveCapital'])->name('ledger.loan_reserve.inject');
+        Route::get('/ledger/loan-reserve/export', [LedgerController::class, 'exportLoanReserve'])->name('ledger.loan_reserve.export')->middleware(['auth']);
+
+        Route::get('/insurance-ledger', [InsuranceLedgerController::class, 'index'])->name('insurance.ledger');
+        Route::get('/shares-ledger', [ShareLedgerController::class, 'index'])->name('shares.ledger');
+        
+        // Welfare & Emergency Claims Workflow Portal
+        Route::get('/welfare-claims', [WelfareClaimController::class, 'index'])->name('welfare.index');
+        Route::post('/welfare-claims', [WelfareClaimController::class, 'store'])->name('welfare.store')->middleware('block.inactive.member');
+        Route::get('/welfare-claims/{id}/review', [WelfareClaimController::class, 'review'])->name('welfare.review');
+        Route::post('/welfare-claims/{id}/decide', [WelfareClaimController::class, 'decide'])->name('welfare.decide');
+        Route::get('/welfare-claims/{id}/receipt', [WelfareClaimController::class, 'receipt'])->name('welfare.receipt');
+
+        // 🚀 LOAN RESERVE POOL CAPITAL DRAWDOWN ROUTE PORTALS
+        Route::get('/loan-reserve/drawdown', [LedgerController::class, 'reserveDrawdownForm'])->name('ledger.loan_reserve.drawdown');
+        Route::post('/loan-reserve/drawdown/store', [LedgerController::class, 'storeReserveDrawdown'])->name('ledger.loan_reserve.drawdown_store');
+
+        // Audit Trail Logs Desk
+        Route::get('/audit-logs', [WelfareClaimController::class, 'auditLogs'])->name('audit.logs');
+        Route::get('/audit-logs/export/excel', [WelfareClaimController::class, 'exportAuditExcel'])->name('audit.export.excel');
+        Route::get('/audit-logs/export/pdf-file', [WelfareClaimController::class, 'downloadAuditPdf'])->name('audit.export.pdf_file');
+
+        Route::get('/financials/audit-logs', [SettingsController::class, 'financialAuditIndex'])->name('financials.audit_logs');
+    });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | 6. Analytics Reports Desk
+    |--------------------------------------------------------------------------
+    */
+    
+    Route::get('/reports', [\App\Http\Controllers\ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export/excel', [\App\Http\Controllers\ReportController::class, 'exportExcel'])->name('reports.export.excel');
+    Route::get('/reports/export/pdf', [\App\Http\Controllers\ReportController::class, 'exportPdf'])->name('reports.export.pdf');
+
+    Route::get('/reports', [ReportController::class, 'index'])->name('reports.index')->middleware('role:admin|treasurer');
+
+    /*
+    |--------------------------------------------------------------------------
+    | 7. System Settings & Configuration Hub
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('settings')->group(function () {
+        Route::get('/', [SettingsController::class, 'index'])->name('settings.index');
+        Route::post('/', [SettingsController::class, 'update'])->name('settings.update');
+
+        Route::get('/settings/audit-logs', [SettingsController::class, 'auditLogsIndex'])->name('settings.audit_logs');
+        Route::get('/settings/audit-logs', [SettingsController::class, 'systemAuditIndex'])->name('settings.audit_logs');
+
+        Route::get('/settings/credit-scoring', [SettingsController::class, 'creditScoringIndex'])->name('settings.credit_scoring.index');
+        Route::post('/settings/credit-scoring/update', [SettingsController::class, 'updateCreditScoring'])->name('settings.credit_scoring.update');
+
+        //User Profiles Resource Map Endpoints
+        Route::get('/users', [SettingsController::class, 'usersDirectory'])->name('settings.users');
+        Route::post('/users', [SettingsController::class, 'storeUser'])->name('settings.users.store');
+        Route::put('/users/{id}', [SettingsController::class, 'updateUser'])->name('settings.users.update');
+        Route::delete('/users/{id}', [SettingsController::class, 'destroyUser'])->name('settings.users.destroy');
+        
+        // New Sub-desks Configuration Links
+        //Route::get('/backup', function() { return view('settings.backup'); })->name('settings.backup');
+        Route::get('/backup', [SettingsController::class, 'backupIndex'])->name('settings.backup');
+        Route::get('/backup/download', [SettingsController::class, 'downloadBackup'])->name('settings.backup.download');
+        //Route::get('/users', function() { return view('settings.users'); })->name('settings.users');
+
+        // --- REPORTS MASTER SCRATCH MAPPING ENDPOINTS ---
+        Route::get('/reports-master', [SettingsController::class, 'reportsMasterIndex'])->name('settings.reports_master');
+        Route::post('/reports-master', [SettingsController::class, 'updateReportsMaster'])->name('settings.reports_master.update');
+        //Route::get('/reports-master', function() { return view('settings.reports_master'); })->name('settings.reports_master');
+        
+        // Policy Rules Management Resource
+        Route::resource('rules', SystemRuleController::class)->except(['show', 'destroy']);
+    });
+
+    /*
+    |--------------------------------------------------------------------------
+    | 8. Standard Profile Account Handlers
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+});
+
+require __DIR__.'/auth.php';
+-e 
+--- END: routes/web.php ---
+

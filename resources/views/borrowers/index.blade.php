@@ -1,270 +1,137 @@
 @extends('layouts.erp')
 
-@section('title', 'Members')
+@section('title', 'Members Control Registry')
 
 @section('content')
+<div class="space-y-6">
 
-<div x-data="{
-    openModal: false,
-    openEditModal: false,
-    openViewModal: false,
-    viewBorrower: {},
-    editBorrower: {}
-}" class="space-y-6">
-
-    {{-- HEADER BAR --}}
-    <div class="flex justify-between items-center">
-        <h2 class="text-xl font-semibold text-gray-700">
-            Member Registry
-        </h2>
-
-        <button
-            @click="openModal = true"
-            class="bg-blue-600 text-white px-4 py-2 rounded-lg shadow hover:bg-blue-700">
-            + New Member
-        </button>
+    <!-- ========================================== -->
+    <!-- 🏛️ GLOBAL TOP ERP STICKY BANNER BAR -->
+    <!-- ========================================== -->
+    <div class="bg-white p-4 rounded-xl shadow border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4 animate-fadeIn">
+        <div>
+            <h2 class="text-xl font-bold text-gray-800">Members Control Registry</h2>
+            <p class="text-xs text-gray-500 mt-0.5">Onboard new profiles, initialize account timelines, and track active member registration states.</p>
+        </div>
+        <div class="text-xs font-bold text-gray-400 font-mono bg-gray-50 border border-gray-100 p-2 rounded-lg">
+            Active Members Roll: {{ $borrowers->total() }} Profiles Registered
+        </div>
     </div>
 
-    {{-- KPI ROW --}}
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+    <!-- ========================================== -->
+    <!-- 📊 DUAL PANE WORKSPACE GRID MATRIX PANEL -->
+    <!-- ========================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
+        
+        <!-- 📝 LEFT COLUMN: QUICK MEMBER ONBOARDING FORM (1/3 space) -->
+        <div class="lg:col-span-1 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+            <div class="p-4 bg-gray-50 border-b">
+                <h3 class="font-bold text-gray-800 text-xs uppercase tracking-wider">Onboard New Profile</h3>
+            </div>
 
-        <div class="bg-white p-5 rounded-xl shadow">
-
-            <p class="text-gray-500 text-sm">
-                Total Members
-            </p>
-
-            <p class="text-3xl font-bold text-gray-800">
-                {{ $totalMembers }}
-            </p>
-
-        </div>
-
-        <div class="bg-white p-5 rounded-xl shadow">
-
-            <p class="text-gray-500 text-sm">
-                Active Borrowers
-            </p>
-
-            <p class="text-3xl font-bold text-blue-600">
-                {{ $activeBorrowers }}
-            </p>
-
-        </div>
-
-        <div class="bg-white p-5 rounded-xl shadow">
-
-            <p class="text-gray-500 text-sm">
-                Total Contributions
-            </p>
-
-            <p class="text-3xl font-bold text-green-600">
-                KES {{ number_format($totalContributions) }}
-            </p>
-
-        </div>
-
-        <div class="bg-white p-5 rounded-xl shadow">
-
-            <p class="text-gray-500 text-sm">
-                Loan Portfolio
-            </p>
-
-            <p class="text-3xl font-bold text-red-600">
-                KES {{ number_format($totalLoanPortfolio) }}
-            </p>
-
-        </div>
-
-    </div>
-
-    {{-- TABLE CARD --}}
-    <div class="bg-white rounded-xl shadow overflow-hidden">
-
-        {{-- TABLE HEADER --}}
-        <div class="p-4 border-b flex justify-between items-center">
-            <h3 class="font-semibold text-gray-700">Members List</h3>
-
-            <form method="GET" class="flex gap-2">
-                <input name="search"
-                       value="{{ request('search') }}"
-                       class="border rounded-lg px-3 py-1 text-sm"
-                       placeholder="Search...">
-
-                <button class="bg-gray-800 text-white px-3 py-1 rounded-lg text-sm">
-                    Search
-                </button>
-            </form>
-        </div>
-
-        {{-- TABLE --}}
-        <table class="w-full text-sm">
-            <thead class="bg-gray-100 text-gray-600">
-
-                <tr>
-
-                    <th class="px-4 py-3 text-left"> Member </th>
-                    <th class="px-4 py-3 text-left"> Contact </th>
-                    <th class="px-4 py-3 text-left"> Contributions </th>
-                    
-                    
-
-                    <th class="px-4 py-3 text-left">
-                        Active Loans
-                    </th>
-
-                    <th class="px-4 py-3 text-left">
-                        Status
-                    </th>
-
-                    <th class="px-4 py-3 text-right">
-                        Actions
-                    </th>
-
-                </tr>
-
-            </thead>
-
-            <tbody>
-            @forelse($borrowers as $b)
-                <tr class="border-b hover:bg-gray-50">
-
-                    {{-- MEMBER --}}
-                    
-                    <td class="px-4 py-3">
-
-                        <div class="font-semibold text-gray-800">
-                            {{ $b->full_name }}
-                        </div>
-
-                        <div class="text-xs text-gray-500">
-                            Joined {{ $b->created_at->format('d M Y') }}
-                        </div>
-
-                    </td>
-
-                    {{-- CONTACT --}}
-                    <td class="px-4 py-3">
-
-                        <div>
-                            {{ $b->contact_no }}
-                        </div>
-
-                        <div class="text-xs text-gray-500">
-                            {{ $b->email }}
-                        </div>
-
-                    </td>
-
-                    {{-- CONTRIBUTIONS --}}
-                    <td class="px-4 py-3 font-semibold text-green-600">
-                        KES {{ number_format($b->contributions->sum('amount')) }}
-                    </td>
-
-
-                    {{-- ACTIVE LOANS --}}
-                    <td class="px-4 py-3">
-                        {{ $b->loans()
-                            ->whereIn('loan_status', ['active','ongoing','overdue'])
-                            ->count()
-                        }}
-                    </td>
-
-    
-
-    
-
-    {{-- STATUS --}}
-    <td class="px-4 py-3">
-
-        @if($b->memberStatus() == 'ACTIVE')
-
-            <span class="bg-green-100 text-green-700 px-2 py-1 rounded-full text-xs font-semibold">
-                ACTIVE
-            </span>
-
-        @elseif($b->memberStatus() == 'BORROWING')
-
-            <span class="bg-blue-100 text-blue-700 px-2 py-1 rounded-full text-xs font-semibold">
-                BORROWING
-            </span>
-
-        @elseif($b->memberStatus() == 'DELINQUENT')
-
-            <span class="bg-red-100 text-red-700 px-2 py-1 rounded-full text-xs font-semibold">
-                DELINQUENT
-            </span>
-
-        @else
-
-            <span class="bg-gray-100 text-gray-700 px-2 py-1 rounded-full text-xs font-semibold">
-                INACTIVE
-            </span>
-
-        @endif
-
-    </td>
-
-    {{-- ACTIONS --}}
-    <td class="px-4 py-3 text-right">
-
-        <div class="flex justify-end gap-2">
-
-            <a
-                href="{{ route('borrowers.show', $b->id) }}"
-                class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs"
-            >
-                View
-            </a>
-
-            <button
-                @click="openEditModal = true; editBorrower = {{ $b->toJson() }}"
-                class="bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1 rounded text-xs"
-            >
-                Edit
-            </button>
-
-            <form
-                action="{{ route('borrowers.destroy', $b->id) }}"
-                method="POST"
-                onsubmit="return confirm('Delete member?')"
-            >
+            <form method="POST" action="{{ route('borrowers.store') }}" class="p-5 space-y-4" x-data="{ submitting: false }" @submit="submitting = true">
                 @csrf
-                @method('DELETE')
-
-                <button
-                    class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-xs"
-                >
-                    Delete
-                </button>
-
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">First Name *</label>
+                    <input type="text" name="firstname" required placeholder="e.g. John" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-gray-50 font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Last Name *</label>
+                    <input type="text" name="lastname" required placeholder="e.g. Omondi" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-gray-50 font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Phone Number (M-Pesa Mobile) *</label>
+                    <input type="text" name="contact_no" required placeholder="e.g. 0712345678" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-gray-50 font-mono font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Email Address *</label>
+                    <input type="email" name="email" required placeholder="e.g. name@domain.com" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-gray-50 font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">National ID Number / PIN *</label>
+                    <input type="text" name="tax_id" required placeholder="e.g. 12345678" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-gray-50 font-mono font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Enrollment Date *</label>
+                    <input type="date" name="registration_date" value="{{ date('Y-m-d') }}" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-gray-50 font-semibold text-gray-700" required>
+                </div>
+                
+                <div class="border-t pt-4 flex justify-end">
+                    <button type="submit" :disabled="submitting" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow transition">
+                        <span x-text="submitting ? 'Registering...' : '👤 Onboard Member Profile'"></span>
+                    </button>
+                </div>
             </form>
-
         </div>
 
-    </td>
+        <!-- 🗂️ RIGHT COLUMN: ACTIVE MEMBERS ROLL DIRECTORY (2/3 space) -->
+        <div class="lg:col-span-2 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+            <div class="p-4 bg-gray-50 border-b flex flex-col sm:flex-row justify-between items-center gap-2">
+                <div>
+                    <h3 class="font-bold text-gray-800 text-sm">Active Members Directory Roster</h3>
+                    <p class="text-[11px] text-gray-500 mt-0.5">Chronologically ordered from your first join date going down.</p>
+                </div>
+                <!-- 🚀 STRATEGIC MANAGEMENT DESK REDIRECT LINK -->
+                <a href="{{ route('borrowers.master_register') }}" class="bg-slate-800 hover:bg-black text-white font-bold text-xs px-4 py-2 rounded-xl shadow transition">
+                    ⚙️ Open Advanced Management Desk →
+                </a>
+            </div>
 
-</tr>
-            @empty
-                <tr>
-                    <td colspan="4" class="p-6 text-center text-gray-400">
-                        No members found
-                    </td>
-                </tr>
-            @endforelse
-            </tbody>
-        </table>
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                    <thead class="bg-gray-100 text-gray-600 border-b">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Chama Profile Name</th>
+                            <th class="px-4 py-3 text-left">National ID</th>
+                            <th class="px-4 py-3 text-left">Contact Mobile</th>
+                            <th class="px-4 py-3 text-left">Status</th>
+                            <th class="px-4 py-3 text-right">Date Enlisted</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @forelse($borrowers as $member)
+                            <tr class="hover:bg-gray-50/50 transition">
+                                <td class="px-4 py-3.5 font-bold">
+                                    <!-- 🚀 LINK CONTEXT PASS-THROUGH: Passes their name straight into the search filter bar on click -->
+                                    <a href="{{ route('borrowers.master_register', ['search' => $member->firstname]) }}" class="text-blue-600 hover:underline flex items-center gap-1.5">
+                                        👤 {{ $member->firstname }} {{ $member->lastname }}
+                                    </a>
+                                </td>
+                                <td class="px-4 py-3.5 font-mono text-gray-500 font-semibold">{{ $member->tax_id ?? 'N/A' }}</td>
+                                <td class="px-4 py-3.5 font-mono text-gray-600"> {{ $member->contact_no }}</td>
+
+                                <td class="px-4 py-3.5 text-center">
+                @if($member['borrower_status'] === 'active')
+                    <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider font-mono border shadow-3xs bg-green-50 text-green-700 border-green-200">
+                        active
+                    </span>
+                @else
+                    <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider font-mono border shadow-3xs bg-red-50 text-red-700 border-red-200">
+                        inactive
+                    </span>
+                @endif
+            </td>
+
+                                <td class="px-4 py-3.5 text-right text-slate-500 font-semibold">
+                                    {{ $member->registration_date ? \Carbon\Carbon::parse($member->registration_date)->format('d M Y') : $member->created_at->format('d M Y') }}
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="px-4 py-8 text-center text-gray-400 italic">No registered member files found inside the registry database directory.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            @if($borrowers->hasPages())
+                <div class="p-3 border-t bg-gray-50/50 flex justify-end">
+                    {{ $borrowers->links() }}
+                </div>
+            @endif
+        </div>
 
     </div>
-
-    {{-- PAGINATION --}}
-    <div>
-        {{ $borrowers->links() }}
-    </div>
-
-    {{-- MODALS (UNCHANGED LOGIC, ONLY CLEAN UI) --}}
-    @include('borrowers.partials.modals')
-
 </div>
-
 @endsection

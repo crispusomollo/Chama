@@ -1,0 +1,525 @@
+--- START: app/Observers/MemberExitSettlementObserver.php ---
+<?php
+
+namespace App\Observers;
+
+use App\Models\MemberExitSettlement;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class MemberExitSettlementObserver
+{
+    public function created(MemberExitSettlement $settlement): void
+    {
+        $user = Auth::user();
+        $memberName = $settlement->borrower ? $settlement->borrower->firstname . ' ' . $settlement->borrower->lastname : 'Chama Member';
+
+        DB::transaction(function () use ($settlement, $user, $memberName) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => $settlement->authorized_by_user_id ?? Auth::id() ?? 1,
+                'log_category'     => 'financial',
+                'action_slug'      => 'member_exit_settlement_processed',
+                'auditable_type'   => 'App\Models\MemberExitSettlement',
+                'auditable_id'     => $settlement->id,
+                'description_memo' => "Member [{$memberName}] completed exit structural layout procedure. Net Cash Refunded: KES " . number_format($settlement->net_cash_refunded ?? 0, 2),
+                'operator_name'    => $user ? $user->name : 'System Security Desk',
+                'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                'before_state'     => null,
+                'after_state'      => json_encode($settlement->only(['net_cash_refunded', 'settlement_date', 'status'])),
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+    }
+
+    public function updated(MemberExitSettlement $settlement): void
+    {
+        if ($settlement->isDirty('status')) {
+            $user = Auth::user();
+            
+            DB::transaction(function () use ($settlement, $user) {
+                DB::table('central_audit_logs')->insert([
+                    'user_id'          => Auth::id() ?? 1,
+                    'log_category'     => 'financial',
+                    'action_slug'      => 'member_exit_settlement_updated',
+                    'auditable_type'   => 'App\Models\MemberExitSettlement',
+                    'auditable_id'     => $settlement->id,
+                    'description_memo' => "Exit settlement voucher status for pointer row #{$settlement->id} set to [" . strtoupper($settlement->status) . "].",
+                    'operator_name'    => $user ? $user->name : 'System Security Desk',
+                    'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                    'before_state'     => json_encode(['status' => $settlement->getOriginal('status')]),
+                    'after_state'      => json_encode(['status' => $settlement->status]),
+                    'ip_address'       => request()->ip(),
+                    'created_at'       => now(),
+                    'updated_at'       => now(),
+                ]);
+            });
+        }
+    }
+
+    public function deleted(MemberExitSettlement $settlement): void
+    {
+        $user = Auth::user();
+
+        DB::transaction(function () use ($settlement, $user) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => Auth::id() ?? 1,
+                'log_category'     => 'financial',
+                'action_slug'      => 'member_exit_settlement_deleted',
+                'auditable_type'   => 'App\Models\MemberExitSettlement',
+                'auditable_id'     => $settlement->id,
+                'description_memo' => "Revoked and purged exit settlement accounting voucher parameters for row ledger pointer #{$settlement->id}.",
+                'operator_name'    => $user ? $user->name : 'System Security Desk',
+                'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                'before_state'     => json_encode($settlement->only(['id', 'borrower_id', 'net_cash_refunded'])),
+                'after_state'      => null,
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+    }
+}
+-e 
+--- END: app/Observers/MemberExitSettlementObserver.php ---
+
+--- START: app/Observers/WelfareClaimObserver.php ---
+<?php
+
+namespace App\Observers;
+
+use App\Models\WelfareClaim;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class WelfareClaimObserver
+{
+    public function created(WelfareClaim $claim): void
+    {
+        $user = Auth::user();
+        $memberName = $claim->member ? $claim->member->firstname . ' ' . $claim->member->lastname : 'Chama Member';
+
+        DB::transaction(function () use ($claim, $user, $memberName) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => Auth::id() ?? 1,
+                'log_category'     => 'financial',
+                'action_slug'      => 'welfare_request',
+                'auditable_type'   => 'App\Models\WelfareClaim',
+                'auditable_id'     => $claim->id,
+                'description_memo' => "Emergency Milestone Logged: Member [{$memberName}] requested a social welfare claim of KES " . number_format($claim->amount_requested, 2),
+                'operator_name'    => $user ? $user->name : 'System Service',
+                'operator_email'   => $user ? $user->email : 'automatic@chama.test',
+                'before_state'     => null,
+                'after_state'      => json_encode($claim->only(['amount_requested', 'claim_type', 'status'])),
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+    }
+
+    public function updated(WelfareClaim $claim): void
+    {
+        if ($claim->isDirty('status')) {
+            $user = Auth::user();
+            $memberName = $claim->member ? $claim->member->firstname . ' ' . $claim->member->lastname : 'Chama Member';
+
+            $oldStatus = $claim->getOriginal('status');
+            $newStatus = $claim->status;
+            $actionLabel = ($newStatus === 'approved') ? 'welfare_approved' : (($newStatus === 'rejected') ? 'welfare_rejected' : 'welfare_modified');
+
+            DB::transaction(function () use ($claim, $user, $memberName, $oldStatus, $newStatus, $actionLabel) {
+                DB::table('central_audit_logs')->insert([
+                    'user_id'          => Auth::id() ?? 1,
+                    'log_category'     => 'financial',
+                    'action_slug'      => $actionLabel,
+                    'auditable_type'   => 'App\Models\WelfareClaim',
+                    'auditable_id'     => $claim->id,
+                    'description_memo' => "Welfare request #{$claim->id} for [{$memberName}] status shifted from [{$oldStatus}] to [{$newStatus}].",
+                    'operator_name'    => $user ? $user->name : 'System Security',
+                    'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                    'before_state'     => json_encode(['status' => $oldStatus]),
+                    'after_state'      => json_encode(['status' => $newStatus, 'amount_approved' => $claim->amount_approved]),
+                    'ip_address'       => request()->ip(),
+                    'created_at'       => now(),
+                    'updated_at'       => now(),
+                ]);
+            });
+        }
+    }
+}
+-e 
+--- END: app/Observers/WelfareClaimObserver.php ---
+
+--- START: app/Observers/ContributionObserver.php ---
+<?php
+
+namespace App\Observers;
+
+use App\Models\Contribution;
+use App\Models\ShareLedger;
+use App\Models\InsuranceLedger;
+use App\Models\ContributionSchedule;
+use App\Services\RuleService;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class ContributionObserver
+{
+    public function created(Contribution $contribution): void
+    {
+        $user = Auth::user();
+        $memberName = $contribution->borrower 
+            ? $contribution->borrower->firstname . ' ' . $contribution->borrower->lastname 
+            : 'Chama Member';
+
+        DB::transaction(function () use ($contribution, $user, $memberName) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => Auth::id() ?? 1,
+                'log_category'     => 'financial',
+                'action_slug'      => 'contribution_logged',
+                'auditable_type'   => 'App\Models\Contribution',
+                'auditable_id'     => $contribution->id,
+                'description_memo' => "Recorded a KES " . number_format($contribution->amount, 2) . " [" . strtoupper($contribution->type) . "] contribution payment. Ref: [" . ($contribution->transaction_code ?? 'N/A') . "] for " . $memberName,
+                'operator_name'    => $user ? $user->name : 'System Automated Service',
+                'operator_email'   => $user ? $user->email : 'automatic@chama.test',
+                'before_state'     => null,
+                'after_state'      => json_encode($contribution->only(['amount', 'type', 'transaction_code'])),
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
+            if ($contribution->type === 'monthly') {
+                if ($contribution->shares_amount > 0) {
+                    $lastShare = ShareLedger::where('borrower_id', $contribution->borrower_id)->orderBy('id', 'desc')->lockForUpdate()->first();
+                    ShareLedger::create([
+                        'borrower_id'      => $contribution->borrower_id,
+                        'contribution_id'  => $contribution->id,
+                        'transaction_date' => $contribution->contribution_date,
+                        'description'      => "Monthly shares allocation faction. Receipt: #" . $contribution->receipt_no,
+                        'debit'            => 0,
+                        'credit'           => $contribution->shares_amount,
+                        'balance'          => round(($lastShare ? $lastShare->balance : 0) + $contribution->shares_amount, 2),
+                    ]);
+                }
+
+                if ($contribution->insurance_amount > 0) {
+                    $lastIns = InsuranceLedger::where('borrower_id', $contribution->borrower_id)->orderBy('id', 'desc')->lockForUpdate()->first();
+                    InsuranceLedger::create([
+                        'borrower_id'      => $contribution->borrower_id,
+                        'contribution_id'  => $contribution->id,
+                        'transaction_date' => $contribution->contribution_date,
+                        'description'      => "Welfare pool insurance asset fraction. Receipt: #" . $contribution->receipt_no,
+                        'debit'            => 0,
+                        'credit'           => $contribution->insurance_amount,
+                        'balance'          => round(($lastIns ? $lastIns->balance : 0) + $contribution->insurance_amount, 2),
+                    ]);
+                }
+            }
+        });
+    }
+
+    public function updating(Contribution $contribution): void
+    {
+        if ($contribution->isDirty('amount') || $contribution->isDirty('type')) {
+            $user = Auth::user();
+            $keyId = $contribution->id;
+
+            $oldProfile = [
+                'amount' => $contribution->getOriginal('amount'),
+                'type'   => $contribution->getOriginal('type'),
+                'shares_amount' => $contribution->getOriginal('shares_amount'),
+                'insurance_amount' => $contribution->getOriginal('insurance_amount'),
+            ];
+
+            if ($contribution->type === 'monthly') {
+                $rule = RuleService::ruleForContributionDate($contribution->contribution_date);
+                if ($rule) {
+                    $totalRule = $rule->monthly_contribution;
+                    $contribution->shares_amount = round($contribution->amount * ($rule->shares_allocation / $totalRule), 2);
+                    $contribution->insurance_amount = round($contribution->amount * ($rule->insurance_allocation / $totalRule), 2);
+                }
+            } else {
+                $contribution->shares_amount = 0;
+                $contribution->insurance_amount = 0;
+            }
+
+            $newProfile = $contribution->only(['amount', 'type', 'shares_amount', 'insurance_amount']);
+
+            DB::transaction(function () use ($contribution, $keyId, $user, $oldProfile, $newProfile) {
+                // Individual loops guarantee secondary observer propagation
+                foreach (ShareLedger::where('contribution_id', $keyId)->lockForUpdate()->get() as $ledger) {
+                    $ledger->credit = $contribution->shares_amount;
+                    $ledger->save();
+                }
+
+                foreach (InsuranceLedger::where('contribution_id', $keyId)->lockForUpdate()->get() as $ledger) {
+                    $ledger->credit = $contribution->insurance_amount;
+                    $ledger->save();
+                }
+
+                $schedule = ContributionSchedule::where('borrower_id', $contribution->borrower_id)
+                    ->where('period', $contribution->period)->lockForUpdate()->first();
+
+                if ($schedule) {
+                    $schedule->paid_amount = $contribution->amount;
+                    $schedule->balance = max(0, $schedule->expected_amount - $contribution->amount);
+                    $schedule->status = ($schedule->balance <= 0) ? 'paid' : (($schedule->paid_amount > 0) ? 'partial' : 'pending');
+                    $schedule->save();
+                }
+
+                DB::table('central_audit_logs')->insert([
+                    'user_id'          => Auth::id() ?? 1,
+                    'log_category'     => 'financial',
+                    'action_slug'      => 'contribution_amended',
+                    'auditable_type'   => 'App\Models\Contribution',
+                    'auditable_id'     => $contribution->id,
+                    'description_memo' => "Administrative Correction: Modified financial contribution receipt record row #{$contribution->id}.",
+                    'operator_name'    => $user ? $user->name : 'System Security',
+                    'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                    'before_state'     => json_encode($oldProfile),
+                    'after_state'      => json_encode($newProfile),
+                    'ip_address'       => request()->ip(),
+                    'created_at'       => now(),
+                    'updated_at'       => now(),
+                ]);
+            });
+        }
+    }
+}
+-e 
+--- END: app/Observers/ContributionObserver.php ---
+
+--- START: app/Observers/LoanObserver.php ---
+<?php
+
+namespace App\Observers;
+
+use App\Models\Loan;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class LoanObserver
+{
+    public function created(Loan $loan): void
+    {
+        $user = Auth::user();
+        $memberName = $loan->borrower ? $loan->borrower->firstname . ' ' . $loan->borrower->lastname : 'Chama Borrower';
+
+        DB::transaction(function () use ($loan, $user, $memberName) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => Auth::id() ?? 1,
+                'log_category'     => 'financial',
+                'action_slug'      => 'loan_application',
+                'auditable_type'   => 'App\Models\Loan',
+                'auditable_id'     => $loan->id,
+                'description_memo' => "New Credit Application: Registered a loan request of KES " . number_format($loan->amount, 2) . " for member [{$memberName}].",
+                'operator_name'    => $user ? $user->name : 'System Automated Service',
+                'operator_email'   => $user ? $user->email : 'automatic@chama.test',
+                'before_state'     => null,
+                'after_state'      => json_encode($loan->only(['amount', 'interest_amount', 'duration_months', 'application_status'])),
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+    }
+
+    public function updated(Loan $loan): void
+    {
+        if ($loan->isDirty('application_status') || $loan->isDirty('loan_status')) {
+            $user = Auth::user();
+            $memberName = $loan->borrower ? $loan->borrower->firstname . ' ' . $loan->borrower->lastname : 'Chama Borrower';
+
+            $oldAppStatus  = $loan->getOriginal('application_status');
+            $newAppStatus  = $loan->application_status;
+            $oldLoanStatus = $loan->getOriginal('loan_status');
+            $newLoanStatus = $loan->loan_status;
+
+            $actionLabel = 'loan_modified';
+            $summaryText = "Loan account #{$loan->id} particulars modified.";
+
+            if ($loan->isDirty('application_status')) {
+                if ($newAppStatus === 'approved') {
+                    $actionLabel = 'loan_approved';
+                    $summaryText = "Executive Board Approval: Authorized credit account request #{$loan->id} for [{$memberName}]. Principal: KES " . number_format($loan->amount, 2);
+                } elseif ($newAppStatus === 'rejected') {
+                    $actionLabel = 'loan_rejected';
+                    $summaryText = "Credit Application Rejected: Denied loan account request #{$loan->id} for [{$memberName}].";
+                }
+            }
+
+            if ($loan->isDirty('loan_status') && $newLoanStatus === 'active' && $oldLoanStatus !== 'active') {
+                $actionLabel = 'loan_disbursed';
+                $summaryText = "Capital Vault Disbursement: Released KES " . number_format($loan->amount, 2) . " to member [{$memberName}].";
+            }
+
+            DB::transaction(function () use ($loan, $user, $actionLabel, $summaryText, $oldAppStatus, $newAppStatus, $oldLoanStatus, $newLoanStatus) {
+                DB::table('central_audit_logs')->insert([
+                    'user_id'          => Auth::id() ?? 1,
+                    'log_category'     => $actionLabel === 'loan_modified' ? 'system' : 'financial',
+                    'action_slug'      => $actionLabel,
+                    'auditable_type'   => 'App\Models\Loan',
+                    'auditable_id'     => $loan->id,
+                    'description_memo' => $summaryText,
+                    'operator_name'    => $user ? $user->name : 'System Security',
+                    'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                    'before_state'     => json_encode(['application_status' => $oldAppStatus, 'loan_status' => $oldLoanStatus]),
+                    'after_state'      => json_encode(['application_status' => $newAppStatus, 'loan_status' => $newLoanStatus]),
+                    'ip_address'       => request()->ip(),
+                    'created_at'       => now(),
+                    'updated_at'       => now(),
+                ]);
+            });
+        }
+    }
+}
+-e 
+--- END: app/Observers/LoanObserver.php ---
+
+--- START: app/Observers/BorrowerObserver.php ---
+<?php
+
+namespace App\Observers;
+
+use App\Models\Borrower;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class BorrowerObserver
+{
+    public function created(Borrower $borrower): void
+    {
+        $user = Auth::user();
+
+        DB::transaction(function () use ($borrower, $user) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => Auth::id() ?? 1,
+                'log_category'     => 'system',
+                'action_slug'      => 'member_created',
+                'auditable_type'   => 'App\Models\Borrower',
+                'auditable_id'     => $borrower->id,
+                'description_memo' => "Successfully onboarded and registered a brand new member profile workspace entry for [{$borrower->firstname} {$borrower->lastname}] with Mobile Line: [{$borrower->contact_no}].",
+                'operator_name'    => $user ? $user->name : 'System Administrator',
+                'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                'before_state'     => null,
+                'after_state'      => json_encode($borrower->only(['firstname', 'lastname', 'contact_no', 'email', 'tax_id'])),
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+    }
+
+    public function updated(Borrower $borrower): void
+    {
+        $dirtyFields = $borrower->getDirty();
+        unset($dirtyFields['updated_at'], $dirtyFields['created_at']);
+        
+        if (count($dirtyFields) > 0) {
+            $oldValues = [];
+            $newValues = [];
+
+            foreach ($dirtyFields as $field => $newValue) {
+                $oldValues[$field] = $borrower->getOriginal($field);
+                $newValues[$field] = $newValue;
+            }
+
+            $user = Auth::user();
+
+            DB::transaction(function () use ($borrower, $user, $oldValues, $newValues) {
+                DB::table('central_audit_logs')->insert([
+                    'user_id'          => Auth::id() ?? 1,
+                    'log_category'     => 'system',
+                    'action_slug'      => 'member_particulars_updated',
+                    'auditable_type'   => 'App\Models\Borrower',
+                    'auditable_id'     => $borrower->id,
+                    'description_memo' => "Altered member registration records or contact properties for profile ID #{$borrower->id} [{$borrower->firstname} {$borrower->lastname}].",
+                    'operator_name'    => $user ? $user->name : 'System Administrator',
+                    'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                    'before_state'     => json_encode($oldValues),
+                    'after_state'      => json_encode($newValues),
+                    'ip_address'       => request()->ip(),
+                    'created_at'       => now(),
+                    'updated_at'       => now(),
+                ]);
+            });
+        }
+    }
+
+    public function deleted(Borrower $borrower): void
+    {
+        $user = Auth::user();
+
+        DB::transaction(function () use ($borrower, $user) {
+            DB::table('central_audit_logs')->insert([
+                'user_id'          => Auth::id() ?? 1,
+                'log_category'     => 'system',
+                'action_slug'      => 'member_profile_deleted',
+                'auditable_type'   => 'App\Models\Borrower',
+                'auditable_id'     => $borrower->id,
+                'description_memo' => "Permanently deleted group membership account for member ID #{$borrower->id} [{$borrower->firstname} {$borrower->lastname}].",
+                'operator_name'    => $user ? $user->name : 'System Administrator',
+                'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                'before_state'     => json_encode($borrower->only(['firstname', 'lastname', 'contact_no'])),
+                'after_state'       => null,
+                'ip_address'       => request()->ip(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+    }
+}
+-e 
+--- END: app/Observers/BorrowerObserver.php ---
+
+--- START: app/Observers/SettingObserver.php ---
+<?php
+
+namespace App\Observers;
+
+use App\Models\Setting;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class SettingObserver
+{
+    public function updated(Setting $setting): void
+    {
+        if ($setting->isDirty('value')) {
+            $user = Auth::user();
+            $key = $setting->key;
+            $oldVal = $setting->getOriginal('value');
+            $newVal = $setting->value;
+
+            $humanLabel = ucwords(str_replace(['scoring_', '_'], ['', ' '], $key));
+
+            $classification = (str_starts_with($key, 'scoring_') || $key === 'reporting_currency') 
+                ? 'system' 
+                : 'financial';
+
+            DB::transaction(function () use ($setting, $user, $key, $oldVal, $newVal, $humanLabel, $classification) {
+                DB::table('central_audit_logs')->insert([
+                    'user_id'          => Auth::id() ?? 1,
+                    'log_category'     => $classification,
+                    'action_slug'      => 'setting_policy_altered',
+                    'auditable_type'   => 'App\Models\Setting', // 🔥 FIXED: Column renamed
+                    'auditable_id'     => $setting->id,         // 🔥 FIXED: Column renamed
+                    'description_memo' => "Modified global system policy parameter [{$humanLabel}].",
+                    'operator_name'    => $user ? $user->name : 'System Administrator',
+                    'operator_email'   => $user ? $user->email : 'admin@chama.test',
+                    'before_state'     => json_encode([$key => $oldVal]), 
+                    'after_state'      => json_encode([$key => $newVal]), 
+                    'ip_address'       => request()->ip(),
+                    'created_at'       => now(),
+                    'updated_at'       => now(),
+                ]);
+            });
+        }
+    }
+}
+-e 
+--- END: app/Observers/SettingObserver.php ---
+

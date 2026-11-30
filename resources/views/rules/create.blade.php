@@ -1,138 +1,110 @@
 @extends('layouts.erp')
 
-@section('title', 'New Policy')
+@section('title', 'New Financial Policy')
 
 @section('content')
+<div class="space-y-6">
 
-<div class="max-w-5xl mx-auto">
-
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold">
-            Create New Contribution Policy
-        </h1>
-
-        <p class="text-gray-500">
-            Define a new policy that becomes effective from a specific date.
-        </p>
+    {{-- HEADER CONTROLS ROW --}}
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-4 rounded-xl shadow border border-gray-100">
+        <div>
+            <h2 class="text-xl font-bold text-gray-800">Establish Financial Policy Set</h2>
+            <p class="text-xs text-gray-500 mt-0.5">Deploy a new version block of system-wide contribution rates and lending thresholds.</p>
+        </div>
+        <a href="{{ route('rules.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-xs">
+            ← Back to Registry
+        </a>
     </div>
 
-    <form method="POST" action="{{ route('rules.store') }}">
-
-        @csrf
-
-        <div class="bg-white shadow rounded-xl p-6">
-
-            <div class="grid md:grid-cols-2 gap-4">
-
-                <div>
-                    <label>Effective From</label>
-                    <input
-                        type="date"
-                        name="effective_from"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Monthly Contribution</label>
-                    <input
-                        type="number"
-                        name="monthly_contribution"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Shares Allocation</label>
-                    <input
-                        type="number"
-                        name="shares_allocation"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Insurance Allocation</label>
-                    <input
-                        type="number"
-                        name="insurance_allocation"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Penalty Amount</label>
-                    <input
-                        type="number"
-                        name="penalty_amount"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Grace Days</label>
-                    <input
-                        type="number"
-                        name="grace_days"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Interest Rate (%)</label>
-                    <input
-                        type="number"
-                        name="interest_rate"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Loan Multiplier</label>
-                    <input
-                        type="number"
-                        name="loan_multiplier"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-                <div>
-                    <label>Repayment Months</label>
-                    <input
-                        type="number"
-                        name="max_repayment_months"
-                        class="w-full border rounded-lg p-2"
-                        required>
-                </div>
-
-            </div>
-
-            <div class="mt-4">
-
-                <label>Notes</label>
-
-                <textarea
-                    name="notes"
-                    rows="4"
-                    class="w-full border rounded-lg p-2"></textarea>
-
-            </div>
-
-            <div class="mt-6">
-
-                <button
-                    class="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg">
-
-                    Save Policy
-
-                </button>
-
-            </div>
-
+    {{-- SYSTEM VALIDATION ERROR EXCEPTION ALERT STRIP --}}
+    @if($errors->any())
+        <div class="p-4 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl space-y-1">
+            <p>⚠️ Please resolve the following configuration issues:</p>
+            <ul class="list-disc list-inside font-medium text-red-600 pl-2">
+                @foreach($errors->all() as $error) <li>{{ $error }}</li> @endforeach
+            </ul>
         </div>
+    @endif
 
-    </form>
+    {{-- INTERACTIVE COMPREHENSIVE INPUT SHEET CARD --}}
+    <div class="bg-white rounded-xl shadow border border-gray-100 p-6 max-w-3xl">
+        <form action="{{ route('rules.store') }}" method="POST" class="space-y-5 text-xs font-semibold text-gray-600">
+            @csrf
+
+            <!-- SECTION A: TIMELINE & CORE MATRIX -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Policy Effective Activation Date *</label>
+                    <input type="date" name="effective_from" value="{{ old('effective_from', date('Y-m-d')) }}" required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Gross Monthly Contribution Cap (KES) *</label>
+                    <input type="number" name="monthly_contribution" value="{{ old('monthly_contribution') }}" required min="1" placeholder="e.g. 1300" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- SECTION B: ALLOCATION VALUES BREAKDOWN -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-green-700">Shares Token Breakdown Value (KES) *</label>
+                    <input type="number" name="shares_allocation" value="{{ old('shares_allocation') }}" required min="0" placeholder="e.g. 1000" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-blue-700">Insurance Pool Allotment Value (KES) *</label>
+                    <input type="number" name="insurance_allocation" value="{{ old('insurance_allocation') }}" required min="0" placeholder="e.g. 300" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- SECTION C: REPAYMENTS & INTERESTS CONTROLS -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Interest Rate Configuration (%) *</label>
+                    <input type="number" step="0.1" name="interest_rate" value="{{ old('interest_rate') }}" required min="0" placeholder="e.g. 8.0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Borrowing Savings Multiplier *</label>
+                    <input type="number" name="loan_multiplier" value="{{ old('loan_multiplier', 3) }}" required min="1" placeholder="e.g. 3" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Max Repayment Period (Months) *</label>
+                    <input type="number" name="max_repayment_months" value="{{ old('max_repayment_months', 12) }}" required min="1" placeholder="e.g. 12" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- SECTION D: DEFAULTS & PENALTIES MATRIX -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-red-700">Fixed Late Arrears Penalty Fee (KES) *</label>
+                    <input type="number" name="penalty_amount" value="{{ old('penalty_amount') }}" required min="0" placeholder="e.g. 200" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-amber-700">Arrears Grace Period Days *</label>
+                    <input type="number" name="grace_days" value="{{ old('grace_days', 0) }}" required min="0" placeholder="e.g. 5" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <!-- 🚀 ADDED: LIVE EXIT REFUND RATE FIELD FOR FRESH CREATIONS -->
+                <div>
+                    <label class="block mb-1.5 text-blue-900 font-bold">Exit Shares Refund Scale (%) *</label>
+                    <input type="number" name="exit_refund_percentage" value="{{ old('exit_refund_percentage', 70.00) }}" required min="0" max="100" step="0.01" placeholder="e.g. 70" class="w-full border border-blue-300 rounded-lg p-2 font-bold text-sm text-blue-700 focus:ring-1 focus:ring-blue-500 bg-blue-50/10 font-mono">
+                </div>
+            </div>
+
+
+            <!-- NOTES STRINGS -->
+            <div>
+                <label class="block mb-1.5 text-gray-700">Internal Policy Explanation Memo / Notes</label>
+                <textarea name="notes" rows="3" placeholder="Add optional committee details or legal remarks here..." class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">{{ old('notes') }}</textarea>
+            </div>
+
+            <!-- ACTION FOOTER BUTTONS -->
+            <div class="pt-2 flex justify-end">
+                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-sm transition">
+                    Deploy Dynamic Financial Policy Set
+                </button>
+            </div>
+
+        </form>
+    </div>
 
 </div>
-
 @endsection
+

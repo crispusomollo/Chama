@@ -1,126 +1,125 @@
 @extends('layouts.erp')
 
-@section('title', 'Edit Policy')
+@section('title', 'Edit Financial Policy')
 
 @section('content')
+<div class="space-y-6">
 
-<div class="max-w-5xl mx-auto">
-
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold">
-            Edit Policy
-        </h1>
+    {{-- HEADER CONTROLS ROW --}}
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-4 rounded-xl shadow border border-gray-100">
+        <div>
+            <h2 class="text-xl font-bold text-gray-800">Edit Financial Policy Parameters Set</h2>
+            <p class="text-xs text-gray-500 mt-0.5">Modifying policy configuration details for the version block targeting: <span class="font-mono font-bold text-indigo-600">{{ $rule->effective_from }}</span></p>
+        </div>
+        <a href="{{ route('rules.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-xs">
+            ← Cancel Adjustments
+        </a>
     </div>
 
-    <form
-        method="POST"
-        action="{{ route('rules.update', $rule) }}">
+    {{-- SUCCESS RESPONSE STATUS BANNER --}}
+    @if(session('success'))
+        <div class="p-3 bg-green-50 border border-green-200 text-green-700 text-xs font-bold rounded-xl">{{ session('success') }}</div>
+    @endif
 
-        @csrf
-        @method('PUT')
-
-        <div class="bg-white shadow rounded-xl p-6">
-
-            <div class="grid md:grid-cols-2 gap-4">
-
-                <div>
-                    <label>Effective From</label>
-                    <input
-                        type="date"
-                        name="effective_from"
-                        value="{{ $rule->effective_from->format('Y-m-d') }}"
-                        class="w-full border rounded-lg p-2">
-                </div>
-
-                <div>
-                    <label>Monthly Contribution</label>
-                    <input
-                        type="number"
-                        name="monthly_contribution"
-                        value="{{ $rule->monthly_contribution }}"
-                        class="w-full border rounded-lg p-2">
-                </div>
-
-                <div>
-                    <label>Shares Allocation</label>
-                    <input
-                        type="number"
-                        name="shares_allocation"
-                        value="{{ $rule->shares_allocation }}"
-                        class="w-full border rounded-lg p-2">
-                </div>
-
-                <div>
-                    <label>Insurance Allocation</label>
-                    <input
-                        type="number"
-                        name="insurance_allocation"
-                        value="{{ $rule->insurance_allocation }}"
-                        class="w-full border rounded-lg p-2">
-                </div>
-
-                <div>
-                    <label>Penalty Amount</label>
-                    <input
-                        type="number"
-                        name="penalty_amount"
-                        value="{{ $rule->penalty_amount }}"
-                        class="w-full border rounded-lg p-2">
-                </div>
-
-                <div>
-                    <label>Grace Days</label>
-                    <input
-                        type="number"
-                        name="grace_days"
-                        value="{{ $rule->grace_days }}"
-                        class="w-full border rounded-lg p-2">
-                </div>
-
-            </div>
-
-            <div class="mt-4">
-
-                <label>Notes</label>
-
-                <textarea
-                    name="notes"
-                    rows="4"
-                    class="w-full border rounded-lg p-2">{{ $rule->notes }}</textarea>
-
-            </div>
-
-            <div class="mt-4">
-
-                <label class="flex items-center gap-2">
-
-                    <input
-                        type="checkbox"
-                        name="active"
-                        value="1"
-                        {{ $rule->active ? 'checked' : '' }}>
-
-                    Active Policy
-
-                </label>
-
-            </div>
-
-            <div class="mt-6">
-
-                <button
-                    class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg">
-
-                    Update Policy
-
-                </button>
-
-            </div>
-
+    {{-- SYSTEM VALIDATION EXCEPTION ERROR CHIPS --}}
+    @if($errors->any())
+        <div class="p-4 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl space-y-1">
+            <p>⚠️ Please correct the input errors below:</p>
+            <ul class="list-disc list-inside font-medium text-red-600 pl-2">
+                @foreach($errors->all() as $error) <li>{{ $error }}</li> @endforeach
+            </ul>
         </div>
+    @endif
 
-    </form>
+    {{-- INTERACTIVE EDIT ENTRY WORKSPACE CARD FORM --}}
+    <div class="bg-white rounded-xl shadow border border-gray-100 p-6 max-w-3xl">
+        <form action="{{ route('rules.update', $rule->id) }}" method="POST" class="space-y-5 text-xs font-semibold text-gray-600">
+            @csrf
+            @method('PUT')
+
+            <!-- SECTION A: TIMELINE & CORE MATRIX -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Policy Effective Activation Date *</label>
+                    <input type="date" name="effective_from" value="{{ old('effective_from', $rule->effective_from) }}" required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Gross Monthly Contribution Cap (KES) *</label>
+                    <input type="number" name="monthly_contribution" value="{{ old('monthly_contribution', $rule->monthly_contribution) }}" required min="1" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- SECTION B: ALLOCATION VALUES BREAKDOWN -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-green-700">Shares Token Breakdown Value (KES) *</label>
+                    <input type="number" name="shares_allocation" value="{{ old('shares_allocation', $rule->shares_allocation) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-blue-700">Insurance Pool Allotment Value (KES) *</label>
+                    <input type="number" name="insurance_allocation" value="{{ old('insurance_allocation', $rule->insurance_allocation) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- SECTION C: REPAYMENTS & INTERESTS CONTROLS -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Interest Rate Configuration (%) *</label>
+                    <input type="number" step="0.1" name="interest_rate" value="{{ old('interest_rate', $rule->interest_rate) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Borrowing Savings Multiplier *</label>
+                    <input type="number" name="loan_multiplier" value="{{ old('loan_multiplier', $rule->loan_multiplier) }}" required min="1" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Max Repayment Period (Months) *</label>
+                    <input type="number" name="max_repayment_months" value="{{ old('max_repayment_months', $rule->max_repayment_months) }}" required min="1" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <!-- SECTION D: DEFAULTS & PENALTIES MATRIX -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-red-700">Fixed Late Arrears Penalty Fee (KES) *</label>
+                    <input type="number" name="penalty_amount" value="{{ old('penalty_amount', $rule->penalty_amount) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-amber-700">Arrears Grace Period Days *</label>
+                    <input type="number" name="grace_days" value="{{ old('grace_days', $rule->grace_days) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <!-- 🚀 ADDED: LIQUIDATION VALUE PERCENTAGE PARAMETER FIELD FOR DYNAMIC EDITS -->
+                <div>
+                    <label class="block mb-1.5 text-blue-900 font-bold">Exit Shares Refund Scale (%) *</label>
+                    <input type="number" name="exit_refund_percentage" value="{{ old('exit_refund_percentage', $rule->exit_refund_percentage ?? 70.00) }}" required min="0" max="100" step="0.01" class="w-full border border-blue-300 rounded-lg p-2 font-bold text-sm text-blue-700 focus:ring-1 focus:ring-blue-500 bg-blue-50/10 font-mono">
+                </div>
+            </div>
+
+
+            <!-- STATUS ACTIVE TOGGLE FIELD OPTION -->
+            <div>
+                <label class="block mb-1.5 text-gray-700">Active Rule Set Deployment Lifespan Status</label>
+                <select name="active" class="w-full border border-gray-300 rounded-lg p-2.5 font-semibold bg-gray-50 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                    <option value="1" {{ $rule->active ? 'selected' : '' }}>🟢 Deploy Active Policy (Enforce system limits across forms)</option>
+                    <option value="0" {{ !$rule->active ? 'selected' : '' }}>⚪ Deactivate Rule Set (Mark as historical archiving record)</option>
+                </select>
+            </div>
+
+            <!-- NOTES MESH -->
+            <div>
+                <label class="block mb-1.5 text-gray-700">Internal Policy Explanation Memo / Modification Reason</label>
+                <textarea name="notes" rows="3" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">{{ old('notes', $rule->notes) }}</textarea>
+            </div>
+
+            <!-- ACTION FOOTER BUTTON -->
+            <div class="pt-2 flex justify-end">
+                <button type="submit" class="bg-yellow-600 hover:bg-yellow-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-sm transition">
+                    Update Policy version Set & Log Audit
+                </button>
+            </div>
+
+        </form>
+    </div>
 
 </div>
-
 @endsection
+

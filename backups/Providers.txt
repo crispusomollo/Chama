@@ -1,0 +1,95 @@
+--- START: app/Providers/AppServiceProvider.php ---
+<?php
+
+namespace App\Providers;
+
+use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Auth;
+
+use App\Models\AuditLog;
+
+use App\Models\Setting;
+use App\Models\Borrower;
+use App\Models\Contribution;
+use App\Observers\SettingObserver;
+use App\Observers\BorrowerObserver;
+use App\Observers\ContributionObserver;
+
+
+
+class AppServiceProvider extends ServiceProvider
+{
+    /**
+     * Register any application services.
+     */
+    public function register(): void
+    {
+        //
+    }
+
+    /**
+     * Bootstrap any application services.
+     */
+    public function boot(): void
+    {
+        /* Programmatically bind cloud database parameters at runtime for Render container safety
+        if (env('APP_ENV') === 'production') {
+            // Forcefully bind the active cloud database connection properties on boot
+            \Illuminate\Support\Facades\Config::set('database.connections.pgsql.host', 'dpg-d8ej1ekm0tmc73etdnqg-a.oregon-postgres.render.com'); 
+            \Illuminate\Support\Facades\Config::set('database.connections.pgsql.database', 'chama_ch2c');
+            \Illuminate\Support\Facades\Config::set('database.connections.pgsql.username', 'chama_ch2c_user');
+            \Illuminate\Support\Facades\Config::set('database.connections.pgsql.password', 'LnAD1NttGmXHP6vwd4tQFh5zQGGA2B3p');
+            \Illuminate\Support\Facades\Config::set('database.connections.pgsql.sslmode', 'require');
+            //Config::set('database.connections.pgsql.host', 'dpg-d8ej1ekm0tmc73etdnqg-a.oregon-postgres.render.com'); // Put your public external host domain here
+            //Config::set('database.connections.pgsql.database', 'chama_ch2c');
+            //Config::set('database.connections.pgsql.username', 'chama_ch2c_user');
+            //Config::set('database.connections.pgsql.password', 'LnAD1NttGmXHP6vwd4tQFh5zQGGA2B3p');
+            
+        }*/
+
+        // 1. AUTOMATIC SYSTEM EVENT: Capture User Logins (FIXED WITH SYSTEM BACKSLASHES)*/
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, function ($event) {
+            \App\Models\AuditLog::create([
+                'user_id'     => $event->user->id,
+                'action'      => 'user_login',
+                'entity_type' => 'App\Models\User',
+                'entity_id'   => $event->user->id,
+                'description' => "User Account [{$event->user->name}] signed in securely from terminal browser console platform.",
+                'ip_address'  => request()->ip(),
+            ]);
+        });
+
+        // 2. AUTOMATIC SYSTEM EVENT: Capture User Logouts (FIXED WITH SYSTEM BACKSLASHES)
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Logout::class, function ($event) {
+            if ($event->user) {
+                \App\Models\AuditLog::create([
+                    'user_id'     => $event->user->id,
+                    'action'      => 'user_logout',
+                    'entity_type' => 'App\Models\User',
+                    'entity_id'   => $event->user->id,
+                    'description' => "User Account [{$event->user->name}] logged out completely closing session records.",
+                    'ip_address'  => request()->ip(),
+                ]);
+            }
+        });
+
+        \App\Models\Setting::observe(\App\Observers\SettingObserver::class);
+
+        \App\Models\Borrower::observe(\App\Observers\BorrowerObserver::class);
+
+        \App\Models\Contribution::observe(\App\Observers\ContributionObserver::class);
+
+        \App\Models\Loan::observe(\App\Observers\LoanObserver::class);
+        
+        \App\Models\WelfareClaim::observe(\App\Observers\WelfareClaimObserver::class);
+
+        \App\Models\MemberExitSettlement::observe(\App\Observers\MemberExitSettlementObserver::class);
+
+        
+    }
+}
+
+-e 
+--- END: app/Providers/AppServiceProvider.php ---
+

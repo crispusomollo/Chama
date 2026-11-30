@@ -8,6 +8,8 @@ class SystemRule extends Model
 {
     protected $fillable = [
 
+        'name',
+
         'effective_from',
 
         'monthly_contribution',
@@ -25,6 +27,8 @@ class SystemRule extends Model
         'loan_multiplier',
 
         'max_repayment_months',
+        
+        'exit_refund_percentage',
 
         'active',
 

@@ -15,11 +15,13 @@ class Contribution extends Model
         'insurance_amount',
         'contribution_date',
         'period',
-        'status',
+	'status',
+	'is_reversed',
         'type',
         'notes',
         'chama_id',
-        'rule_id',
+	'rule_id',
+	'transaction_code',
 
     ];
 

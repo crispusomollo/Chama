@@ -1,0 +1,2913 @@
+--- START: database/migrations/2026_06_09_052838_create_loan_histories_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('loan_histories', function (Blueprint $table) {
+		$table->id();
+
+		$table->foreignId('loan_id')
+        ->constrained()
+        ->cascadeOnDelete();
+
+    $table->foreignId('user_id')
+        ->nullable()
+        ->constrained()
+        ->nullOnDelete();
+
+    $table->string('event');
+
+    $table->text('description')->nullable();
+
+    $table->json('metadata')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('loan_histories');
+    }
+};
+-e 
+--- END: database/migrations/2026_06_09_052838_create_loan_histories_table.php ---
+
+--- START: database/migrations/2026_05_27_114724_add_penalty_fields_to_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            $table->decimal('penalty_amount', 12, 2)
+                ->default(0)
+                ->after('balance');
+
+            $table->boolean('penalty_applied')
+                ->default(false)
+                ->after('penalty_amount');
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            $table->dropColumn([
+
+                'penalty_amount',
+                'penalty_applied',
+
+            ]);
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_27_114724_add_penalty_fields_to_loans_table.php ---
+
+--- START: database/migrations/2026_05_29_041543_add_receipt_no_to_contributions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+
+            $table->string('receipt_no')
+                ->nullable()
+                ->unique()
+                ->after('id');
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+
+            $table->dropColumn('receipt_no');
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_29_041543_add_receipt_no_to_contributions_table.php ---
+
+--- START: database/migrations/2026_05_24_121928_create_chamas_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('chamas', function (Blueprint $table) {
+            $table->id();
+
+            $table->string('name');
+
+            $table->decimal('monthly_contribution', 12, 2)
+                  ->default(0);
+
+            $table->text('description')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('chamas');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_121928_create_chamas_table.php ---
+
+--- START: database/migrations/2026_05_29_142523_create_share_ledgers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('share_ledgers', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->foreignId('borrower_id')
+                ->constrained()
+                ->cascadeOnDelete();
+
+            $table->foreignId('contribution_id')
+                ->nullable()
+                ->constrained()
+                ->nullOnDelete();
+
+            $table->string('transaction_type')
+                ->default('contribution');
+
+            $table->string('description');
+
+            $table->decimal('credit', 12, 2)
+                ->default(0);
+
+            $table->decimal('debit', 12, 2)
+                ->default(0);
+
+            $table->decimal('balance', 12, 2)
+                ->default(0);
+
+            $table->date('transaction_date');
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('share_ledgers');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_29_142523_create_share_ledgers_table.php ---
+
+--- START: database/migrations/2026_05_29_151237_add_amount_to_insurance_ledgers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('insurance_ledgers', function (Blueprint $table) {
+
+            $table->decimal('amount', 12, 2)
+                ->default(0)
+                ->after('contribution_id');
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('insurance_ledgers', function (Blueprint $table) {
+
+            $table->dropColumn('amount');
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_29_151237_add_amount_to_insurance_ledgers_table.php ---
+
+--- START: database/migrations/2026_06_28_143401_create_personal_access_tokens_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('personal_access_tokens', function (Blueprint $table) {
+            $table->id();
+            $table->morphs('tokenable');
+            $table->text('name');
+            $table->string('token', 64)->unique();
+            $table->text('abilities')->nullable();
+            $table->timestamp('last_used_at')->nullable();
+            $table->timestamp('expires_at')->nullable()->index();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('personal_access_tokens');
+    }
+};
+-e 
+--- END: database/migrations/2026_06_28_143401_create_personal_access_tokens_table.php ---
+
+--- START: database/migrations/2026_06_27_104852_create_financial_years_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('financial_years_states', function (Blueprint $table) {
+            $table->id();
+            $table->integer('calendar_year')->unique(); // e.g., 2025, 2026
+            $table->string('status')->default('open'); // open, locked_closed
+            $table->date('closed_at_date')->nullable();
+            $table->decimal('closed_shares_aggregate', 15, 2)->default(0.00); // Rollover snapshot metrics
+            $table->decimal('closed_reserves_aggregate', 15, 2)->default(0.00);
+            $table->text('audit_closure_notes')->nullable();
+            $table->integer('closed_by_user_id')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('financial_years_states');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_27_104852_create_financial_years_table.php ---
+
+--- START: database/migrations/2026_06_26_121152_add_global_toggle_to_credit_scoring_settings.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('credit_scoring_settings', function (Blueprint $table) {
+            DB::table('settings')->updateOrInsert(
+            ['key' => 'scoring_engine_status'],
+            ['value' => 'enabled', 'created_at' => now(), 'updated_at' => now()]
+        );
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('credit_scoring_settings', function (Blueprint $table) {
+            DB::table('settings')->where('key', 'scoring_engine_status')->delete();
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_26_121152_add_global_toggle_to_credit_scoring_settings.php ---
+
+--- START: database/migrations/2026_05_25_080519_make_borrowers_chama_id_required.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+
+            $table->foreignId('chama_id')
+                  ->nullable(false)
+                  ->change();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+
+            $table->foreignId('chama_id')
+                  ->nullable()
+                  ->change();
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_25_080519_make_borrowers_chama_id_required.php ---
+
+--- START: database/migrations/2026_05_26_100215_redesign_loan_lifecycle_fields.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    
+      public function up(): void
+      {
+        Schema::table('loans', function (Blueprint $table) {
+
+        /*
+        |--------------------------------------------------------------------------
+        | REMAINING FINANCIAL FIELDS
+        |--------------------------------------------------------------------------
+        */
+
+        $table->decimal('total_repaid', 12, 2)
+            ->default(0)
+            ->after('total_payable');
+
+        $table->decimal('outstanding_balance', 12, 2)
+            ->default(0)
+            ->after('total_repaid');
+
+        /*
+        |--------------------------------------------------------------------------
+        | APPROVAL + DISBURSEMENT AUDIT
+        |--------------------------------------------------------------------------
+        */
+
+        $table->timestamp('approved_at')
+            ->nullable()
+            ->after('outstanding_balance');
+
+        $table->foreignId('approved_by')
+            ->nullable()
+            ->after('approved_at')
+            ->constrained('users')
+            ->nullOnDelete();
+
+        $table->timestamp('disbursed_at')
+            ->nullable()
+            ->after('approved_by');
+
+        $table->foreignId('disbursed_by')
+            ->nullable()
+            ->after('disbursed_at')
+            ->constrained('users')
+            ->nullOnDelete();
+
+        $table->timestamp('completed_at')
+            ->nullable()
+            ->after('disbursed_by');
+
+       });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+    Schema::table('loans', function (Blueprint $table) {
+
+        $table->dropForeign(['approved_by']);
+        $table->dropForeign(['disbursed_by']);
+
+        $table->dropColumn([
+
+            'application_status',
+            'system_recommendation',
+
+            'loan_status',
+
+            'principal_amount',
+            'interest_amount',
+
+            'total_repaid',
+            'outstanding_balance',
+
+            'approved_at',
+            'approved_by',
+
+            'disbursed_at',
+            'disbursed_by',
+
+            'completed_at',
+        ]);
+    });
+  }
+};
+-e 
+--- END: database/migrations/2026_05_26_100215_redesign_loan_lifecycle_fields.php ---
+
+--- START: database/migrations/2026_06_26_130616_create_dividends_allocation_tables.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // 1. Master Journal Log for a Dividend Payout Event
+        Schema::create('dividend_payouts_logs', function (Blueprint $table) {
+            $table->id();
+            $table->integer('financial_year'); 
+            // 🚀 FIXED: Changed from 'numeric' to 'decimal' for high-precision currency records logs
+            $table->decimal('total_profit_pool', 15, 2); 
+            $table->decimal('total_group_shares_base', 15, 2); 
+            $table->string('status')->default('completed'); 
+            $table->text('board_resolution_minutes');
+            $table->integer('authorized_by_user_id');
+            $table->timestamps();
+        });
+
+        // 2. Individual Member Allocation Records Ledger
+        Schema::create('dividend_allocations', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('dividend_log_id');
+            $table->unsignedBigInteger('borrower_id'); 
+            // 🚀 FIXED: Swapped out legacy 'numeric' types here as well
+            $table->decimal('member_shares_snapshot', 15, 2); 
+            $table->decimal('ownership_percentage', 5, 2); // e.g. 99.99% maximum representation limit
+            $table->decimal('payout_amount', 15, 2); 
+            $table->string('payout_status')->default('paid'); 
+            $table->timestamps();
+
+            // Relational foreign key constraint setups remain identical
+            $table->foreign('dividend_log_id')->references('id')->on('dividend_payouts_logs')->onDelete('cascade');
+            $table->foreign('borrower_id')->references('id')->on('borrowers')->onDelete('cascade');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('dividend_allocations');
+        Schema::dropIfExists('dividend_payouts_logs');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_26_130616_create_dividends_allocation_tables.php ---
+
+--- START: database/migrations/2026_05_24_122627_add_chama_id_to_borrowers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+            $table->foreignId('chama_id')
+              ->nullable()
+              ->constrained()
+              ->onDelete('cascade');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_122627_add_chama_id_to_borrowers_table.php ---
+
+--- START: database/migrations/2026_05_27_142030_create_loan_schedules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('loan_schedules', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->foreignId('loan_id')
+                ->constrained()
+                ->onDelete('cascade');
+
+            $table->integer('installment_number');
+
+            $table->date('due_date');
+
+            $table->decimal('principal_amount', 12, 2);
+
+            $table->decimal('interest_amount', 12, 2);
+
+            $table->decimal('installment_amount', 12, 2);
+
+            $table->decimal('balance_after', 12, 2);
+
+            $table->string('status')
+                ->default('pending');
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('loan_schedules');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_27_142030_create_loan_schedules_table.php ---
+
+--- START: database/migrations/2026_05_24_173301_create_sessions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('sessions', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->foreignId('user_id')->nullable()->index();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->longText('payload');
+            $table->integer('last_activity')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('sessions');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_173301_create_sessions_table.php ---
+
+--- START: database/migrations/2026_06_26_170806_create_expenses_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('expenses', function (Blueprint $table) {
+            $table->id();
+            $table->date('expense_date');
+            $table->string('category'); // e.g., stationery, transport, refreshments, statutory_fees, other
+            $table->decimal('amount', 15, 2); // High-precision currency tracking format
+            $table->string('payment_method'); // cash, bank_wire, mpesa
+            $table->string('reference_number')->nullable(); // e.g., M-Pesa transaction code or check id
+            $table->text('description');
+            $table->integer('recorded_by_user_id'); // Ties explicitly to the tracking administrative officer user id
+            $table->string('attachment_path')->nullable(); // For keeping scanned physical print vouchers receipts files
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('expenses');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_26_170806_create_expenses_table.php ---
+
+--- START: database/migrations/2026_05_29_143943_create_insurance_ledgers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('insurance_ledgers', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->foreignId('borrower_id')
+                ->constrained()
+                ->cascadeOnDelete();
+
+            $table->foreignId('contribution_id')
+                ->nullable()
+                ->constrained()
+                ->nullOnDelete();
+
+            $table->string('transaction_type')
+                ->default('contribution');
+
+            $table->string('description');
+
+            $table->decimal('credit', 12, 2)
+                ->default(0);
+
+            $table->decimal('debit', 12, 2)
+                ->default(0);
+
+            $table->decimal('balance', 12, 2)
+                ->default(0);
+
+            $table->date('transaction_date');
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('insurance_ledgers');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_29_143943_create_insurance_ledgers_table.php ---
+
+--- START: database/migrations/2026_06_26_104503_add_advanced_credit_scoring_settings_records.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // 🚀 Systematic injection of all variables into your unique settings keys
+        $settings = [
+            // Base Weights (Must equal 100% total)
+            ['key' => 'scoring_weight_contributions', 'value' => '30'], // 30% weight for savings consistency
+            ['key' => 'scoring_weight_repayments', 'value' => '50'],   // 50% weight for repayment track records
+            ['key' => 'scoring_weight_membership_age', 'value' => '20'], // 20% weight for enrollment loyalty
+
+            // Probation & Guardrails Parameters
+            ['key' => 'scoring_min_contributions_threshold', 'value' => '3'], // Must have at least 3 contributions to borrow
+            ['key' => 'scoring_defaulter_kill_switch_months', 'value' => '3'], // Hard-lock account if overdue exceeds 3 months
+
+            // Contributions Consistency Matrix Parameters
+            ['key' => 'scoring_contribution_lookback_months', 'value' => '12'], // Analyze past 12 months for consistency
+
+            // Repayment History Increments / Deductions
+            ['key' => 'scoring_baseline_score', 'value' => '65'],
+            ['key' => 'scoring_completed_loan_reward', 'value' => '15'], // Points added for every successfully closed loan
+            ['key' => 'scoring_overdue_loan_penalty', 'value' => '20'],  // Points deducted for every active overdue loan
+
+            // Membership Age Loyalty Benchmarks
+            ['key' => 'scoring_membership_age_reward_per_month', 'value' => '2'], // Points awarded per month of membership
+            ['key' => 'scoring_membership_age_max_reward', 'value' => '20'],     // Maximum point cap for age loyalty
+        ];
+
+        foreach ($settings as $setting) {
+            DB::table('settings')->updateOrInsert(
+                ['key' => $setting['key']],
+                ['value' => $setting['value'], 'created_at' => now(), 'updated_at' => now()]
+            );
+        }
+    }
+
+    public function down(): void
+    {
+        // Keep intact for rollbacks
+        DB::table('settings')->where('key', 'like', 'scoring_%')->delete();
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_26_104503_add_advanced_credit_scoring_settings_records.php ---
+
+--- START: database/migrations/2026_06_13_191633_create_notifications_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('notifications', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('borrower_id')->constrained()->onDelete('cascade');
+            $table->string('type'); // loan_approved, loan_rejected, default_notice
+            $table->text('message');
+            $table->boolean('read')->default(false); // 0 = unread, 1 = read
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('notifications');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_13_191633_create_notifications_table.php ---
+
+--- START: database/migrations/2026_06_26_110546_add_thin_file_fallbacks_to_settings_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('settings', function (Blueprint $table) {
+            DB::table('settings')->updateOrInsert(
+            ['key' => 'scoring_first_time_borrower_score'],
+            ['value' => '70', 'created_at' => now(), 'updated_at' => now()] // Out of 100 max points
+        );
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('settings', function (Blueprint $table) {
+            DB::table('settings')->where('key', 'scoring_first_time_borrower_score')->delete();
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_26_110546_add_thin_file_fallbacks_to_settings_table.php ---
+
+--- START: database/migrations/2026_06_27_160046_create_mfumo_mipangilio_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations to build the key-value settings table.
+     */
+    public function up(): void
+    {
+        Schema::create('system_settings_mipangilio', function (Blueprint $table) {
+            $table->id();
+            $table->string('setting_key')->unique(); // e.g., chama_name, currency_symbol, default_interest_rate
+            $table->string('setting_display_label'); // Readable text on the UI form fields
+            $table->text('setting_value')->nullable();
+            $table->string('field_type_context')->default('text'); // text, number, textarea, select
+            $table->string('settings_category_group')->default('general'); // general, credit, security
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('system_settings_mipangilio');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_27_160046_create_mfumo_mipangilio_table.php ---
+
+--- START: database/migrations/2026_06_25_090016_create_member_exit_settlements_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('member_exit_settlements', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('borrower_id')->unique()->constrained('borrowers');
+            $table->date('exit_date');
+            $table->decimal('total_shares_withdrawn', 12, 2);
+            $table->decimal('total_insurance_withdrawn', 12, 2);
+            $table->decimal('outstanding_loan_offset', 12, 2);
+            $table->decimal('unpaid_penalties_offset', 12, 2);
+            $table->decimal('net_cash_refunded', 12, 2);
+            $table->string('payout_channel')->default('MPESA');
+            $table->text('exit_reason_minutes');
+            $table->foreignId('authorized_by_user_id')->constrained('users');
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('member_exit_settlements');
+    }
+};
+-e 
+--- END: database/migrations/2026_06_25_090016_create_member_exit_settlements_table.php ---
+
+--- START: database/migrations/2026_05_27_043654_add_repayment_reference_fields.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('repayments', function (Blueprint $table) {
+
+            /*
+            |------------------------------------------------------------------
+            | PAYMENT REFERENCE
+            |------------------------------------------------------------------
+            */
+
+            $table->string('reference_number')
+                ->nullable()
+                ->unique()
+                ->after('loan_id');
+
+            /*
+            |------------------------------------------------------------------
+            | PAYMENT CHANNEL
+            |------------------------------------------------------------------
+            */
+
+            $table->string('payment_method')
+                ->default('cash')
+                ->after('amount');
+
+            /*
+            |------------------------------------------------------------------
+            | PAYMENT STATUS
+            |------------------------------------------------------------------
+            */
+
+            $table->string('status')
+                ->default('completed')
+                ->after('payment_method');
+
+            /*
+            |------------------------------------------------------------------
+            | OPTIONAL RECEIVED BY
+            |------------------------------------------------------------------
+            */
+
+            $table->unsignedBigInteger('received_by')
+                ->nullable()
+                ->after('notes');
+
+        });
+    }
+
+    /**
+     * Reverse migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('repayments', function (Blueprint $table) {
+
+            $table->dropColumn([
+
+                'reference_number',
+                'payment_method',
+                'status',
+                'received_by',
+
+            ]);
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_27_043654_add_repayment_reference_fields.php ---
+
+--- START: database/migrations/2026_06_08_104608_restore_loan_status_fields_to_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            if (!Schema::hasColumn('loans', 'application_status')) {
+                $table->string('application_status')
+                    ->default('approved');
+            }
+
+            if (!Schema::hasColumn('loans', 'loan_status')) {
+                $table->string('loan_status')
+                    ->default('not_disbursed');
+            }
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            if (Schema::hasColumn('loans', 'application_status')) {
+                $table->dropColumn('application_status');
+            }
+
+            if (Schema::hasColumn('loans', 'loan_status')) {
+                $table->dropColumn('loan_status');
+            }
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_08_104608_restore_loan_status_fields_to_loans_table.php ---
+
+--- START: database/migrations/2026_05_25_125620_create_permission_tables.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        $teams = config('permission.teams');
+        $tableNames = config('permission.table_names');
+        $columnNames = config('permission.column_names');
+        $pivotRole = $columnNames['role_pivot_key'] ?? 'role_id';
+        $pivotPermission = $columnNames['permission_pivot_key'] ?? 'permission_id';
+
+        throw_if(empty($tableNames), 'Error: config/permission.php not loaded. Run [php artisan config:clear] and try again.');
+        throw_if($teams && empty($columnNames['team_foreign_key'] ?? null), 'Error: team_foreign_key on config/permission.php not loaded. Run [php artisan config:clear] and try again.');
+
+        /**
+         * See `docs/prerequisites.md` for suggested lengths on 'name' and 'guard_name' if "1071 Specified key was too long" errors are encountered.
+         */
+        Schema::create($tableNames['permissions'], static function (Blueprint $table) {
+            $table->id(); // permission id
+            $table->string('name');
+            $table->string('guard_name');
+            $table->timestamps();
+
+            $table->unique(['name', 'guard_name']);
+        });
+
+        /**
+         * See `docs/prerequisites.md` for suggested lengths on 'name' and 'guard_name' if "1071 Specified key was too long" errors are encountered.
+         */
+        Schema::create($tableNames['roles'], static function (Blueprint $table) use ($teams, $columnNames) {
+            $table->id(); // role id
+            if ($teams || config('permission.testing')) { // permission.testing is a fix for sqlite testing
+                $table->unsignedBigInteger($columnNames['team_foreign_key'])->nullable();
+                $table->index($columnNames['team_foreign_key'], 'roles_team_foreign_key_index');
+            }
+            $table->string('name');
+            $table->string('guard_name');
+            $table->timestamps();
+            if ($teams || config('permission.testing')) {
+                $table->unique([$columnNames['team_foreign_key'], 'name', 'guard_name']);
+            } else {
+                $table->unique(['name', 'guard_name']);
+            }
+        });
+
+        Schema::create($tableNames['model_has_permissions'], static function (Blueprint $table) use ($tableNames, $columnNames, $pivotPermission, $teams) {
+            $table->unsignedBigInteger($pivotPermission);
+
+            $table->string('model_type');
+            $table->unsignedBigInteger($columnNames['model_morph_key']);
+            $table->index([$columnNames['model_morph_key'], 'model_type'], 'model_has_permissions_model_id_model_type_index');
+
+            $table->foreign($pivotPermission)
+                ->references('id') // permission id
+                ->on($tableNames['permissions'])
+                ->cascadeOnDelete();
+            if ($teams) {
+                $table->unsignedBigInteger($columnNames['team_foreign_key']);
+                $table->index($columnNames['team_foreign_key'], 'model_has_permissions_team_foreign_key_index');
+
+                $table->primary([$columnNames['team_foreign_key'], $pivotPermission, $columnNames['model_morph_key'], 'model_type'],
+                    'model_has_permissions_permission_model_type_primary');
+            } else {
+                $table->primary([$pivotPermission, $columnNames['model_morph_key'], 'model_type'],
+                    'model_has_permissions_permission_model_type_primary');
+            }
+        });
+
+        Schema::create($tableNames['model_has_roles'], static function (Blueprint $table) use ($tableNames, $columnNames, $pivotRole, $teams) {
+            $table->unsignedBigInteger($pivotRole);
+
+            $table->string('model_type');
+            $table->unsignedBigInteger($columnNames['model_morph_key']);
+            $table->index([$columnNames['model_morph_key'], 'model_type'], 'model_has_roles_model_id_model_type_index');
+
+            $table->foreign($pivotRole)
+                ->references('id') // role id
+                ->on($tableNames['roles'])
+                ->cascadeOnDelete();
+            if ($teams) {
+                $table->unsignedBigInteger($columnNames['team_foreign_key']);
+                $table->index($columnNames['team_foreign_key'], 'model_has_roles_team_foreign_key_index');
+
+                $table->primary([$columnNames['team_foreign_key'], $pivotRole, $columnNames['model_morph_key'], 'model_type'],
+                    'model_has_roles_role_model_type_primary');
+            } else {
+                $table->primary([$pivotRole, $columnNames['model_morph_key'], 'model_type'],
+                    'model_has_roles_role_model_type_primary');
+            }
+        });
+
+        Schema::create($tableNames['role_has_permissions'], static function (Blueprint $table) use ($tableNames, $pivotRole, $pivotPermission) {
+            $table->unsignedBigInteger($pivotPermission);
+            $table->unsignedBigInteger($pivotRole);
+
+            $table->foreign($pivotPermission)
+                ->references('id') // permission id
+                ->on($tableNames['permissions'])
+                ->cascadeOnDelete();
+
+            $table->foreign($pivotRole)
+                ->references('id') // role id
+                ->on($tableNames['roles'])
+                ->cascadeOnDelete();
+
+            $table->primary([$pivotPermission, $pivotRole], 'role_has_permissions_permission_id_role_id_primary');
+        });
+
+        app('cache')
+            ->store(config('permission.cache.store') != 'default' ? config('permission.cache.store') : null)
+            ->forget(config('permission.cache.key'));
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        $tableNames = config('permission.table_names');
+
+        throw_if(empty($tableNames), 'Error: config/permission.php not found and defaults could not be merged. Please publish the package configuration before proceeding, or drop the tables manually.');
+
+        Schema::dropIfExists($tableNames['role_has_permissions']);
+        Schema::dropIfExists($tableNames['model_has_roles']);
+        Schema::dropIfExists($tableNames['model_has_permissions']);
+        Schema::dropIfExists($tableNames['roles']);
+        Schema::dropIfExists($tableNames['permissions']);
+    }
+};
+-e 
+--- END: database/migrations/2026_05_25_125620_create_permission_tables.php ---
+
+--- START: database/migrations/2026_05_27_210441_create_contribution_schedules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('contribution_schedules', function (Blueprint $table) {
+
+        $table->id();
+
+        $table->foreignId('borrower_id')
+            ->constrained()
+            ->cascadeOnDelete();
+
+        $table->foreignId('chama_id')
+            ->constrained()
+            ->cascadeOnDelete();
+
+        $table->string('period');
+
+        $table->decimal('expected_amount', 12, 2)
+            ->default(1000);
+
+        $table->decimal('paid_amount', 12, 2)
+            ->default(0);
+
+        $table->decimal('balance', 12, 2)
+            ->default(0);
+
+        $table->decimal('penalty', 12, 2)
+            ->default(0);
+
+        $table->date('due_date');
+
+        $table->enum('status', [
+            'pending',
+            'partial',
+            'paid',
+            'overdue'
+        ])->default('pending');
+
+        $table->timestamps();
+    });
+        
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('contribution_schedules');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_27_210441_create_contribution_schedules_table.php ---
+
+--- START: database/migrations/2026_05_26_063401_rebuild_loan_financial_fields.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            if (!Schema::hasColumn('loans', 'duration_months')) {
+                $table->integer('duration_months')->default(1);
+            }
+
+            if (!Schema::hasColumn('loans', 'disbursement_date')) {
+                $table->date('disbursement_date')->nullable();
+            }
+
+            if (!Schema::hasColumn('loans', 'total_payable')) {
+                $table->decimal('total_payable', 15, 2)->default(0);
+            }
+
+            if (!Schema::hasColumn('loans', 'monthly_installment')) {
+                $table->decimal('monthly_installment', 15, 2)->default(0);
+            }
+
+            if (!Schema::hasColumn('loans', 'balance')) {
+                $table->decimal('balance', 15, 2)->default(0);
+            }
+
+            if (!Schema::hasColumn('loans', 'credit_score')) {
+                $table->integer('credit_score')->default(0);
+            }
+
+        });
+    }
+
+    public function down(): void
+    {
+        //
+    }
+};
+-e 
+--- END: database/migrations/2026_05_26_063401_rebuild_loan_financial_fields.php ---
+
+--- START: database/migrations/2026_06_11_154251_rename_status_in_repayments_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('repayments', function (Blueprint $table) {
+            $table->renameColumn('status', 'payment_status');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('repayments', function (Blueprint $table) {
+            $table->renameColumn('payment_status', 'status');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_11_154251_rename_status_in_repayments_table.php ---
+
+--- START: database/migrations/2026_05_24_105443_create_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    
+    public function up(): void
+    {
+       Schema::create('loans', function (Blueprint $table) {
+         $table->id();
+
+         $table->foreignId('borrower_id')
+              ->constrained()
+              ->onDelete('cascade');
+
+         $table->decimal('amount', 12, 2);
+         $table->decimal('interest_rate', 5, 2)->default(0);
+         $table->date('loan_date');
+         $table->date('due_date')->nullable();
+
+         $table->string('status')->default('active'); 
+         $table->timestamps();
+    });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('loans');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_105443_create_loans_table.php ---
+
+--- START: database/migrations/2026_05_31_082450_add_rule_id_to_contribution_schedules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('contribution_schedules', function (Blueprint $table) {
+            $table->foreignId('rule_id')
+          ->nullable()
+          ->after('chama_id')
+          ->constrained('system_rules')
+          ->nullOnDelete();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('contribution_schedules', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_31_082450_add_rule_id_to_contribution_schedules_table.php ---
+
+--- START: database/migrations/2026_06_25_122122_add_borrower_status_to_borrowers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+            $table->string('borrower_status')->default('active');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+            $table->dropColumn('borrower_status');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_25_122122_add_borrower_status_to_borrowers_table.php ---
+
+--- START: database/migrations/2026_06_08_134950_add_interest_amount_to_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up()
+	{
+    	Schema::table('loans', function (Blueprint $table) {
+        	$table->decimal('interest_amount', 15, 2)->nullable();
+    	});
+	}
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_08_134950_add_interest_amount_to_loans_table.php ---
+
+--- START: database/migrations/2026_06_09_053611_create_audit_logs_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('audit_logs', function (Blueprint $table) {
+		$table->id();
+
+		$table->foreignId('user_id')
+        ->nullable()
+        ->constrained()
+        ->nullOnDelete();
+
+    $table->string('action');
+
+    $table->string('entity_type');
+
+    $table->unsignedBigInteger('entity_id');
+
+    $table->text('description')->nullable();
+
+    $table->json('old_values')->nullable();
+
+    $table->json('new_values')->nullable();
+
+    $table->string('ip_address')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('audit_logs');
+    }
+};
+-e 
+--- END: database/migrations/2026_06_09_053611_create_audit_logs_table.php ---
+
+--- START: database/migrations/2026_06_27_151739_create_deni_and_malipo_architecture_tables.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations to build your clean Swahili Credit Module.
+     */
+    public function up(): void
+    {
+        // 1. THE DENI APPLICATIONS TABLE (Isolate from legacy 'loans' table)
+        Schema::create('deni_applications', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('borrower_id');
+            $table->decimal('amount_requested', 15, 2);
+            $table->decimal('principal_disbursed', 15, 2)->default(0.00);
+            $table->decimal('interest_accrued', 15, 2)->default(0.00);
+            $table->decimal('total_payable', 15, 2)->default(0.00);
+            $table->decimal('outstanding_balance', 15, 2)->default(0.00);
+            $table->decimal('penalty_accumulated', 15, 2)->default(0.00);
+            $table->integer('repayment_period_months')->default(1);
+            $table->decimal('monthly_installment', 15, 2)->default(0.00);
+            $table->string('approval_status')->default('pending'); // pending, approved, rejected
+            $table->string('deni_status')->default('not_disbursed'); // not_disbursed, active, default_overdue, settled
+            $table->date('application_date');
+            $table->date('disbursed_at_date')->nullable();
+            $table->date('maturity_date')->nullable();
+            $table->integer('authorized_by_user_id')->nullable();
+            $table->text('credit_officer_notes')->nullable();
+            $table->timestamps();
+
+            // Set up clean constraint indexes
+            $table->foreign('borrower_id')->references('id')->on('borrowers')->onDelete('cascade');
+        });
+
+        // 2. THE MALIPO RECORDS TABLE (Isolate from legacy 'repayments' table)
+        Schema::create('malipo_records', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('deni_id'); // Dynamic link directly back to the new Deni model
+            $table->decimal('amount_paid', 15, 2);
+            $table->date('payment_date');
+            $table->string('malipo_channel'); // mpesa, bank_wire, cash
+            $table->string('transaction_reference_code')->unique();
+            $table->text('particulars_notes')->nullable();
+            $table->integer('received_by_user_id');
+            $table->timestamps();
+
+            // Set up clean constraint indexes
+            $table->foreign('deni_id')->references('id')->on('deni_applications')->onDelete('cascade');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('malipo_records');
+        Schema::dropIfExists('deni_applications');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_27_151739_create_deni_and_malipo_architecture_tables.php ---
+
+--- START: database/migrations/2026_05_29_113948_create_contribution_allocations_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('contribution_allocations', function (Blueprint $table) {
+
+            $table->id();
+
+            /*
+            |--------------------------------------------------------------------------
+            | CONTRIBUTION
+            |--------------------------------------------------------------------------
+            */
+
+            $table->foreignId('contribution_id')
+                ->constrained()
+                ->cascadeOnDelete();
+
+            /*
+            |--------------------------------------------------------------------------
+            | SCHEDULE
+            |--------------------------------------------------------------------------
+            */
+
+            $table->foreignId('contribution_schedule_id')
+                ->constrained()
+                ->cascadeOnDelete();
+
+            /*
+            |--------------------------------------------------------------------------
+            | AMOUNT APPLIED
+            |--------------------------------------------------------------------------
+            */
+
+            $table->decimal('amount', 12, 2);
+
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('contribution_allocations');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_29_113948_create_contribution_allocations_table.php ---
+
+--- START: database/migrations/2026_06_24_150828_add_reversed_status_to_contributions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+            // 🚀 THE FINTECH SAFEGUARD: Tracks if this master receipt has been reversed
+            $table->boolean('is_reversed')->default(false)->after('status');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+            $table->dropColumn('is_reversed');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_24_150828_add_reversed_status_to_contributions_table.php ---
+
+--- START: database/migrations/2026_06_27_093934_create_retained_earnings_ledger_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('retained_earnings_ledger', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('borrower_id')->nullable(); // Tracks source profile trace origin point if applicable
+            $table->string('transaction_type'); // e.g., exit_shares_retention, exit_insurance_retention, manual_adjustment
+            $table->string('reference_code'); // Unique trace reference code voucher
+            $table->decimal('amount', 15, 2); // High-precision transactional cash volume mapping
+            $table->text('description_particulars');
+            $table->decimal('running_balance', 15, 2); // Cumulative capital balance vector tracking line
+            $table->integer('logged_by_user_id');
+            $table->timestamps();
+
+            // Set up clean database cascade indexes references links
+            $table->foreign('borrower_id')->references('id')->on('borrowers')->onDelete('set null');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('retained_earnings_ledger');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_27_093934_create_retained_earnings_ledger_table.php ---
+
+--- START: database/migrations/2026_06_26_200134_add_exit_parameters_to_system_rules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('system_rules', function (Blueprint $table) {
+            // 🚀 ADDED: Dynamic parameter percentage for member exit liquidation calculations
+            $table->decimal('exit_refund_percentage', 5, 2)->default(70.00)->after('max_repayment_months');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('system_rules', function (Blueprint $table) {
+            $table->dropColumn('exit_refund_percentage');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_26_200134_add_exit_parameters_to_system_rules_table.php ---
+
+--- START: database/migrations/2026_06_25_152825_add_transaction_code_to_member_exit_settlements_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('member_exit_settlements', function (Blueprint $table) {
+            // Tracks automated disbursements references (M-Pesa reference or Bank transaction code)
+            $table->string('transaction_code')->nullable()->after('payout_channel');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('member_exit_settlements', function (Blueprint $table) {
+            $table->dropColumn('transaction_code');
+        });
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_25_152825_add_transaction_code_to_member_exit_settlements_table.php ---
+
+--- START: database/migrations/2026_05_24_060644_create_borrowers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('borrowers', function (Blueprint $table) {
+                $table->id();
+                $table->string('firstname');
+                $table->string('middlename')->nullable();
+                $table->string('lastname');
+                $table->string('contact_no');
+                $table->text('address');
+                $table->string('email')->nullable();
+                $table->string('tax_id')->nullable();
+                $table->timestamps();
+	});
+
+	Schema::table('borrowers', function (Blueprint $table) {
+    $table->string('address')->nullable()->change();
+	});
+
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('borrowers');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_05_24_060644_create_borrowers_table.php ---
+
+--- START: database/migrations/2026_05_27_220000_add_arrears_fields_to_contribution_schedules.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('contribution_schedules', function (Blueprint $table) {
+
+            if (!Schema::hasColumn('contribution_schedules', 'penalty')) {
+
+                $table->decimal('penalty', 12, 2)
+                    ->default(0);
+            }
+
+            if (!Schema::hasColumn('contribution_schedules', 'penalty_applied')) {
+
+                $table->boolean('penalty_applied')
+                    ->default(false);
+            }
+
+            if (!Schema::hasColumn('contribution_schedules', 'last_penalty_date')) {
+
+                $table->date('last_penalty_date')
+                    ->nullable();
+            }
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('contribution_schedules', function (Blueprint $table) {
+
+            $table->dropColumn([
+
+                'penalty',
+                'penalty_applied',
+                'last_penalty_date'
+
+            ]);
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_27_220000_add_arrears_fields_to_contribution_schedules.php ---
+
+--- START: database/migrations/2026_06_23_195306_add_admin_fields_to_audit_logs_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('audit_logs', function (Blueprint $table) {
+            $table->string('admin_name')->nullable();
+        $table->string('admin_email')->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('audit_logs', function (Blueprint $table) {
+            $table->dropColumn(['admin_name', 'admin_email']);
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_23_195306_add_admin_fields_to_audit_logs_table.php ---
+
+--- START: database/migrations/2026_05_30_221417_create_system_rules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('system_rules', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->date('effective_from');
+
+            $table->decimal(
+                'monthly_contribution',
+                12,
+                2
+            );
+
+            $table->decimal(
+                'shares_allocation',
+                12,
+                2
+            );
+
+            $table->decimal(
+                'insurance_allocation',
+                12,
+                2
+            );
+
+            $table->decimal(
+                'penalty_amount',
+                12,
+                2
+            )->default(100);
+
+            $table->integer(
+                'grace_days'
+            )->default(5);
+
+            $table->decimal(
+                'interest_rate',
+                8,
+                2
+            )->default(10);
+
+            $table->integer(
+                'loan_multiplier'
+            )->default(3);
+
+            $table->integer(
+                'max_repayment_months'
+            )->default(12);
+
+            $table->boolean(
+                'active'
+            )->default(true);
+
+            $table->text(
+                'notes'
+            )->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('system_rules');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_30_221417_create_system_rules_table.php ---
+
+--- START: database/migrations/2026_06_23_144446_create_central_audit_logs_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // 🚀 SCRATCH BUILD: Independent central security ledger table scheme
+        Schema::create('central_audit_logs', function (Blueprint $table) {
+            $table->id();
+            $table->integer('user_id')->nullable(); // Track responsible officer account
+            $table->string('action');              // Action label code: e.g. borrower_create
+            $table->string('entity_type');         // Target Model: e.g. App\Models\Loan
+            $table->integer('entity_id')->default(0); 
+            $table->text('description');           // Friendly descriptive summary
+            $table->text('old_values')->nullable(); // Saved state baseline arrays
+            $table->text('new_values')->nullable(); // Saved state modifications arrays
+            $table->string('ip_address')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('central_audit_logs');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_23_144446_create_central_audit_logs_table.php ---
+
+--- START: database/migrations/2026_06_10_111637_add_system_recommendation_to_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+            $table->string('system_recommendation')->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_10_111637_add_system_recommendation_to_loans_table.php ---
+
+--- START: database/migrations/2026_06_28_200000_overhaul_central_audit_logs_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        // Drop the old fragmented test tables safely
+        Schema::dropIfExists('audit_logs');
+        Schema::dropIfExists('central_audit_logs');
+
+        // Create the single centralized source of truth table
+        Schema::create('central_audit_logs', function (Blueprint $table) {
+            $table->id();
+            $table->string('log_category'); // Strict separation: 'financial' OR 'system'
+            $table->unsignedBigInteger('user_id')->nullable()->index(); // Acting Officer ID
+            $table->string('operator_name')->default('System Task Routine');
+            $table->string('operator_email')->default('scheduler@chama.internal');
+            $table->string('action_slug'); // e.g., 'member_registered', 'loan_disbursed', 'setting_altered'
+            $table->string('auditable_type')->nullable(); // Target Model class reference path
+            $table->unsignedBigInteger('auditable_id')->nullable(); // Target Row ID
+            $table->text('description_memo'); // Clean, human-readable sentence logging the action
+            $table->json('before_state')->nullable(); // JSON snap of data before change
+            $table->json('after_state')->nullable();  // JSON snap of data after change
+            $table->string('ip_address')->nullable();
+            $table->string('user_agent')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('central_audit_logs');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_28_200000_overhaul_central_audit_logs_table.php ---
+
+--- START: database/migrations/2026_06_05_145949_add_requested_and_approved_amounts_to_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            $table->decimal(
+                'requested_amount',
+                12,
+                2
+            )->nullable()->after('borrower_id');
+
+            $table->decimal(
+                'approved_amount',
+                12,
+                2
+            )->nullable()->after('requested_amount');
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+
+            $table->dropColumn([
+
+                'requested_amount',
+                'approved_amount'
+
+            ]);
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_05_145949_add_requested_and_approved_amounts_to_loans_table.php ---
+
+--- START: database/migrations/2026_06_21_093222_add_audit_fields_to_loan_reserves_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('loan_reserves', function (Blueprint $table) {
+            $table->string('transaction_code')->nullable()->after('type'); // Optional reference code
+            $table->foreignId('user_id')->nullable()->after('repayment_id')->constrained('users')->onDelete('set null'); // Responsible officer tracking link
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('loan_reserves', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_21_093222_add_audit_fields_to_loan_reserves_table.php ---
+
+--- START: database/migrations/2026_06_28_164735_overhaul_central_audit_logs_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        // Safely drop the old fragmented schema blocks first
+        Schema::dropIfExists('audit_logs');
+        Schema::dropIfExists('central_audit_logs');
+
+        // Construct the single, unified source of truth table
+        Schema::create('central_audit_logs', function (Blueprint $table) {
+            $table->id();
+            $table->string('log_category')->index(); // 'financial' OR 'system'
+            $table->unsignedBigInteger('user_id')->nullable()->index(); // Acting user reference
+            $table->string('operator_name')->default('System Task Routine');
+            $table->string('operator_email')->default('scheduler@chama.internal');
+            $table->string('action_slug')->index(); // e.g., 'member_registered', 'loan_disbursed'
+            $table->string('auditable_type')->nullable(); // Target Model class reference path
+            $table->unsignedBigInteger('auditable_id')->nullable(); // Target Row ID
+            $table->text('description_memo'); // Human-readable activity sentence
+            $table->json('before_state')->nullable(); // State snapshot array before the mutation
+            $table->json('after_state')->nullable();  // State snapshot array after the mutation
+            $table->string('ip_address')->nullable();
+            $table->string('user_agent')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('central_audit_logs');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_28_164735_overhaul_central_audit_logs_table.php ---
+
+--- START: database/migrations/2026_05_31_065339_add_rule_id_to_contributions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+            $table->foreignId('rule_id')
+        ->nullable()
+        ->after('borrower_id')
+        ->constrained('system_rules')
+        ->nullOnDelete();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_31_065339_add_rule_id_to_contributions_table.php ---
+
+--- START: database/migrations/2026_06_23_083328_add_transaction_code_to_contributions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+            // Adds a nullable string column for tracking M-Pesa/Bank reference codes cleanly
+            $table->string('transaction_code')->nullable()->after('receipt_no');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+            $table->dropColumn('transaction_code');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_23_083328_add_transaction_code_to_contributions_table.php ---
+
+--- START: database/migrations/2026_05_24_104020_alter_borrowers_address_nullable.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        //
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        //
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_104020_alter_borrowers_address_nullable.php ---
+
+--- START: database/migrations/2026_06_26_092957_add_notes_to_contribution_schedules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('contribution_schedules', function (Blueprint $table) {
+            // 🚀 ADDED: Nullable text field to hold cancellation audits
+            $table->text('notes')->nullable()->after('status');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('contribution_schedules', function (Blueprint $table) {
+            $table->dropColumn('notes');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_26_092957_add_notes_to_contribution_schedules_table.php ---
+
+--- START: database/migrations/2026_06_11_201906_add_registration_date_to_borrowers_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+            $table->date('registration_date')->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('borrowers', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_11_201906_add_registration_date_to_borrowers_table.php ---
+
+--- START: database/migrations/2026_06_20_212424_create_loan_reserves_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('loan_reserves', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('loan_id')->nullable()->constrained()->onDelete('set null');
+            $table->foreignId('repayment_id')->nullable()->constrained()->onDelete('set null');
+            $table->string('type'); // injection, disbursement, interest_earned, penalty_earned
+            $table->text('description');
+            $table->decimal('debit', 15, 2)->default(0);  // Cash leaving the reserve (Disbursements)
+            $table->decimal('credit', 15, 2)->default(0); // Cash entering the reserve (Interest, Fines)
+            $table->decimal('balance', 15, 2);            // Running pool balance
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('loan_reserves');
+    }
+};
+-e 
+--- END: database/migrations/2026_06_20_212424_create_loan_reserves_table.php ---
+
+--- START: database/migrations/2026_05_25_072618_create_users_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+		$table->id();
+
+		$table->string('name');
+
+                $table->string('email')
+                  ->unique();
+
+                $table->timestamp('email_verified_at')
+                  ->nullable();
+
+                $table->string('password');
+
+		$table->rememberToken();
+
+                $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('users');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_25_072618_create_users_table.php ---
+
+--- START: database/migrations/2026_06_08_133958_add_principal_amount_to_loans_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+		$table->decimal('principal_amount', 15, 2)->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('loans', function (Blueprint $table) {
+		$table->dropColumn('principal_amount');
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_08_133958_add_principal_amount_to_loans_table.php ---
+
+--- START: database/migrations/2026_05_27_071652_add_receipt_fields_to_repayments_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('repayments', function (Blueprint $table) {
+
+            $table->string('receipt_number')
+                ->nullable()
+                ->after('reference_number');
+
+            $table->string('transaction_code')
+                ->nullable()
+                ->after('payment_method');
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('repayments', function (Blueprint $table) {
+
+            $table->dropColumn([
+                'receipt_number',
+                'transaction_code',
+            ]);
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_27_071652_add_receipt_fields_to_repayments_table.php ---
+
+--- START: database/migrations/2026_06_11_133603_add_name_to_system_rules_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('system_rules', function (Blueprint $table) {
+            $table->string('name')->after('id')->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('system_rules', function (Blueprint $table) {
+            //
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_06_11_133603_add_name_to_system_rules_table.php ---
+
+--- START: database/migrations/2026_05_29_034126_add_allocations_to_contributions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+
+            $table->decimal('shares_amount', 12, 2)
+                ->default(0)
+                ->after('amount');
+
+            $table->decimal('insurance_amount', 12, 2)
+                ->default(0)
+                ->after('shares_amount');
+
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('contributions', function (Blueprint $table) {
+
+            $table->dropColumn([
+                'shares_amount',
+                'insurance_amount'
+            ]);
+
+        });
+    }
+};
+-e 
+--- END: database/migrations/2026_05_29_034126_add_allocations_to_contributions_table.php ---
+
+--- START: database/migrations/2026_05_24_103440_alter_borrowers_address_nullable.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        //
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        //
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_103440_alter_borrowers_address_nullable.php ---
+
+--- START: database/migrations/2026_05_24_173301_create_cache_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('cache', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->mediumText('value');
+            $table->bigInteger('expiration')->index();
+        });
+
+        Schema::create('cache_locks', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->string('owner');
+            $table->bigInteger('expiration')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('cache');
+        Schema::dropIfExists('cache_locks');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_173301_create_cache_table.php ---
+
+--- START: database/migrations/2026_06_14_075506_create_welfare_claims_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+{
+    Schema::create('welfare_claims', function (Blueprint $table) {
+        $table->id();
+        
+        // 🔥 FIXED: Changed 'users' to 'borrowers' to match your Chama configuration setup
+        $table->foreignId('member_id')->constrained('borrowers')->onDelete('cascade');
+        
+        $table->string('claim_type');
+        $table->decimal('amount_requested', 15, 2);
+        $table->decimal('amount_approved', 15, 2)->default(0.00);
+        $table->string('status')->default('pending');
+        $table->text('description')->nullable();
+        $table->string('attachment_path')->nullable();
+        
+        // This can remain pointing to 'users' since your admin reviewer lives in the users table
+        $table->foreignId('reviewed_by')->nullable()->constrained('users')->onDelete('set null');
+        $table->timestamp('reviewed_at')->nullable();
+        $table->text('rejection_reason')->nullable();
+        
+        $table->timestamps();
+    });
+}
+
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('welfare_claims');
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_14_075506_create_welfare_claims_table.php ---
+
+--- START: database/migrations/2026_06_23_163254_add_log_type_to_central_audit_logs_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('central_audit_logs', function (Blueprint $table) {
+            // 🚀 THE AUDIT FIREWALL CELL: Separates 'financial' logs from 'system' logs
+            $table->string('log_type')->default('financial')->after('action');
+            $table->index('log_type'); // Indexing ensures instant load speeds when logs grow large
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('central_audit_logs', function (Blueprint $table) {
+            $table->dropColumn('log_type');
+        });
+    }
+};
+
+-e 
+--- END: database/migrations/2026_06_23_163254_add_log_type_to_central_audit_logs_table.php ---
+
+--- START: database/migrations/2026_05_30_001330_create_settings_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('settings', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->string('key')->unique();
+
+            $table->text('value')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('settings');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_30_001330_create_settings_table.php ---
+
+--- START: database/migrations/2026_05_26_034429_create_repayments_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('repayments', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->foreignId('loan_id')
+                ->constrained()
+                ->onDelete('cascade');
+
+            $table->decimal('amount', 12, 2);
+
+            $table->date('payment_date');
+
+            $table->text('notes')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('repayments');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_26_034429_create_repayments_table.php ---
+
+--- START: database/migrations/2026_05_24_154818_create_contributions_table.php ---
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('contributions', function (Blueprint $table) {
+
+            $table->id();
+
+            $table->foreignId('borrower_id')
+                  ->constrained()
+                  ->onDelete('cascade');
+
+            $table->foreignId('chama_id')
+                  ->constrained()
+                  ->onDelete('cascade');
+
+            $table->decimal('amount', 12, 2);
+
+            $table->date('contribution_date');
+
+            $table->string('period');
+            // example: 2026-05
+
+            $table->string('type')
+                  ->default('monthly');
+
+            $table->string('status')
+                  ->default('paid');
+
+            $table->text('notes')->nullable();
+
+            $table->timestamps();
+
+            $table->index(['borrower_id', 'period']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('contributions');
+    }
+};
+-e 
+--- END: database/migrations/2026_05_24_154818_create_contributions_table.php ---
+

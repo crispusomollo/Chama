@@ -1,0 +1,678 @@
+--- START: app/Console/Commands/FixLegacyContributionSchedules.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\ContributionSchedule;
+use App\Services\RuleService;
+
+class FixLegacyContributionSchedules extends Command
+{
+    protected $signature = 'fix:schedules';
+    protected $description = 'Fix legacy contribution schedules with rule-based values';
+
+    public function handle()
+    {
+        $this->info("Starting schedule repair...");
+
+        $schedules = ContributionSchedule::whereNull('rule_id')
+            ->orWhere('rule_id', 0)
+            ->get();
+
+        $count = 0;
+
+        foreach ($schedules as $schedule) {
+
+            $rule = RuleService::forPeriod($schedule->period);
+
+            if (!$rule) {
+                $this->warn("No rule found for period {$schedule->period}");
+                continue;
+            }
+
+            $schedule->rule_id = $rule->id;
+
+            $schedule->expected_amount = $rule->monthly_contribution;
+
+            $schedule->balance =
+                $rule->monthly_contribution - $schedule->paid_amount;
+
+            if ($schedule->balance <= 0) {
+                $schedule->status = 'paid';
+                $schedule->balance = 0;
+            } elseif ($schedule->paid_amount > 0) {
+                $schedule->status = 'partial';
+            } else {
+                $schedule->status = 'pending';
+            }
+
+            $schedule->save();
+
+            $count++;
+        }
+
+        $this->info("Updated {$count} schedules successfully.");
+    }
+}
+-e 
+--- END: app/Console/Commands/FixLegacyContributionSchedules.php ---
+
+--- START: app/Console/Commands/SendOverdueLoanSmsReminders.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Loan;
+use App\Models\AuditLog;
+use Illuminate\Support\Facades\Http;
+
+class SendOverdueLoanSmsReminders extends Command
+{
+    /**
+     * The name and signature of the console command.
+     * @var string
+     */
+    protected $signature = 'loans:send-sms-reminders';
+
+    /**
+     * The console command description.
+     * @var string
+     */
+    protected $description = 'Automatically scan active overdue loan schedules and dispatch text alerts to delinquent member lines.';
+
+    /**
+     * Execute the console command.
+     */
+    public function handle()
+    {
+        $this->info('🚀 Initializing background credit ledger scanning matrix...');
+
+        // 1. Isolate loans that are active or overdue and carry an open debt balance
+        $overdueLoans = Loan::with('borrower')
+            ->whereIn('loan_status', ['active', 'ongoing', 'overdue'])
+            ->where('balance', '>', 0)
+            ->where('due_date', '<', now()) // Crossed the deadline
+            ->get();
+
+        if ($overdueLoans->count() === 0) {
+            $this->info('✓ Clean Pass: Zero member accounts currently reside within the delinquency arrears spectrum.');
+            return Command::SUCCESS;
+        }
+
+        $dispatchedCount = 0;
+
+        foreach ($overdueLoans as $loan) {
+            $member = $loan->borrower;
+            
+            // Skip anomalies where a borrower profile record was removed or carries a blank mobile number
+            if (!$member || empty($member->contact_no)) { continue; }
+
+            $phone = trim($member->contact_no);
+            $name  = $member->firstname . ' ' . $member->lastname;
+            $debt  = number_format($loan->balance, 2);
+            $date  = \Carbon\Carbon::parse($loan->due_date)->format('d-M-Y');
+
+            // 2. COMPILE DEBT REMINDER TEXT MESSAGE STRING
+            $smsMessage = "Dear {$member->firstname}, this is an official reminder from your Chama. Your outstanding loan balance of KES {$debt} passed its due date deadline on {$date}. Please make your repayment promptly to avoid further compound penalties. Thank you.";
+
+            /*
+            |--------------------------------------------------------------------------
+            | 📡 TARGET INTEGRATION: DISPATCH VIA YOUR ACTIVE SMS GATEWAY API
+            |--------------------------------------------------------------------------
+            */
+            try {
+                // Example using common Africa's Talking API parameters or similar custom gateway
+                // Replace URL and header secrets with your active group SMS service contract lines
+                $response = Http::timeout(10)->post('https://africastalking.com', [
+                    'username' => config('services.sms.username', 'chama_admin'),
+                    'to'       => $phone,
+                    'message'  => $smsMessage,
+                ]);
+
+                if ($response->successful()) {
+                    $dispatchedCount++;
+                    $this->info("✓ SMS Alert dispatched successfully to: [{$name}] Line: [{$phone}]");
+                } else {
+                    $this->error("❌ SMS Gateway Endpoint rejected dispatch package payload for member: [{$name}]");
+                }
+            } catch (\Exception $e) {
+                $this->error("❌ Network API Communication failure during dispatch loop: " . $e->getMessage());
+            }
+        }
+
+        // 3. SECURITY CENTRAL AUDITING: Log the bulk event execution parameters exactly once
+        if ($dispatchedCount > 0) {
+            AuditLog::create([
+                'user_id'     => null, // Tagged as system automated background job task
+                'action'      => 'overdue_sms_engine_fired',
+                'entity_type' => 'App\Models\Loan',
+                'entity_id'   => 0,
+                'description' => "Automated Cron Task Fired: System scanned arrears credit ledger arrays and successfully dispatched [{$dispatchedCount}] urgent SMS repayment notification alerts to delinquent member lines.",
+                'admin_name'  => 'System Scheduler Clock',
+                'admin_email' => 'cron-daemon@chama.test',
+                'old_values'  => null,
+                'new_values'  => ['total_scanned_arrears' => $overdueLoans->count(), 'total_sms_sent' => $dispatchedCount],
+                'ip_address'  => '127.0.0.1'
+            ]);
+        }
+
+        $this->info("🏁 Background automation execution sequence closed. Total alerts fired: [{$dispatchedCount}].");
+        return Command::SUCCESS;
+    }
+}
+
+-e 
+--- END: app/Console/Commands/SendOverdueLoanSmsReminders.php ---
+
+--- START: app/Console/Commands/RunContributionCycle.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Services\ContributionEngineService;
+
+class RunContributionCycle extends Command
+{
+    protected $signature = 'chama:run-cycle';
+
+    protected $description =
+        'Generate and update monthly contribution cycles';
+
+    public function handle()
+    {
+        $service = new ContributionEngineService();
+
+        $service->generateMonthlySchedules();
+
+        $service->processArrears();
+
+        $this->info(
+            'Contribution cycle executed successfully.'
+        );
+
+        return self::SUCCESS;
+    }
+}-e 
+--- END: app/Console/Commands/RunContributionCycle.php ---
+
+--- START: app/Console/Commands/AutoDeactivateArrears.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Borrower;
+use App\Models\Loan;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class AutoDeactivateArrears extends Command
+{
+    /**
+     * The name and signature of the console command used via terminal.
+     * @var string
+     */
+    protected $signature = 'chama:auto-deactivate-arrears';
+
+    /**
+     * The console command tracking description statement.
+     * @var string
+     */
+    protected $description = 'Automatically sweeps active registers and flags member accounts as inactive if their loan arrears drift beyond a 90-day grace window.';
+
+    /**
+     * Execute the console command tracking logic.
+     */
+    public function handle()
+    {
+        $this->info('🚀 Initializing background chronological risk sweep across active credit books...');
+
+        // 1. Establish the absolute 90-day delinquency threshold date boundary line
+        $thresholdDate = Carbon::today()->subDays(90)->format('Y-m-d');
+
+        // 2. Query child rows inside 'loan_schedules' that have been missed past the 90-day mark
+        $defaultingLoanIds = DB::table('loan_schedules')
+            ->where('status', 'pending')
+            ->where('due_date', '<', $thresholdDate)
+            ->pluck('loan_id')
+            ->unique()
+            ->toArray();
+
+        if (empty($defaultingLoanIds)) {
+            $this->info('✅ Audit Clean: No profiles found with active arrears drifting past the 90-day tolerance threshold.');
+            return self::SUCCESS;
+        }
+
+        // 3. Locate the parent loan models matching those default references
+        $activeDefaultingLoans = Loan::whereIn('id', $defaultingLoanIds)
+            ->whereIn('loan_status', ['active', 'ongoing', 'overdue'])
+            ->get();
+
+        $processedCount = 0;
+
+        foreach ($activeDefaultingLoans as $loan) {
+            $member = Borrower::find($loan->borrower_id);
+
+            // Skip profiles that are already inactive to avoid redundant calculations loops
+            if (!$member || strtolower($member->borrower_status ?? 'active') === 'inactive') {
+                continue;
+            }
+
+            DB::transaction(function () use ($member, $loan) {
+                // A. Force switch their system operational status from active down to inactive
+                $member->update([
+                    'borrower_status' => 'inactive'
+                ]);
+
+                // B. Write timeline tracer logs recording the automation event tracking parameters
+                \App\Services\LoanTimelineService::record(
+                    $loan, 
+                    'auto_deactivated_by_system', 
+                    "🚨 SYSTEM SUSPENSION: Membership account auto-flagged as INACTIVE. Installment schedules have drifted past the maximum 90-day grace window threshold without clearance."
+                );
+
+                // C. Log the critical event to your centralized audit logs register
+                DB::table('audit_logs')->insert([
+                    'user_id'     => 1, // Attributed to the core system system cron task user row id
+                    'action'      => 'member_auto_suspended_arrears',
+                    'entity_type' => 'App\Models\Borrower',
+                    'entity_id'   => $member->id,
+                    'description' => "System Risk Enforcement: Membership file automatically suspended for [{$member->firstname} {$member->lastname}]. Outstanding loan balance of KES " . number_format($loan->balance, 2) . " remains unpaid past the 90-day default window limit.",
+                    'admin_name'  => 'System Scheduler Cron',
+                    'admin_email' => 'scheduler@chama.test',
+                    'ip_address'  => '127.0.0.1',
+                    'created_at'  => now(),
+                    'updated_at'  => now()
+                ]);
+            });
+
+            $processedCount++;
+            $this->warn("🚨 Flagged Inactive: Profile [{$member->firstname} {$member->lastname}] locked due to persistent default on Loan ID #{$loan->id}.");
+        }
+
+        $this->info("🏁 Background script sweep finalized. Successfully processed and locked {$processedCount} delinquent member profile records.");
+        return self::SUCCESS;
+    }
+}
+
+-e 
+--- END: app/Console/Commands/AutoDeactivateArrears.php ---
+
+--- START: app/Console/Commands/UpdateOverdueLoans.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Loan;
+
+class UpdateOverdueLoans extends Command
+{
+    /**
+     * Command signature.
+     */
+    protected $signature = 'loans:update-overdue';
+
+    /**
+     * Command description.
+     */
+    protected $description =
+        'Automatically mark overdue loans';
+
+    /**
+     * Execute command.
+     */
+    public function handle()
+    {
+        /*
+        |------------------------------------------------------------------
+        | FIND EXPIRED ACTIVE LOANS
+        |------------------------------------------------------------------
+        */
+
+        $loans = Loan::whereIn('loan_status', [
+
+                'active',
+                'ongoing',
+
+            ])
+            ->whereDate('due_date', '<', now())
+            ->where('balance', '>', 0)
+            ->get();
+
+        $updated = 0;
+
+        foreach ($loans as $loan) {
+
+            $loan->update([
+
+                'loan_status' => 'overdue',
+
+            ]);
+
+            $updated++;
+        }
+
+        $this->info(
+
+            "{$updated} loan(s) marked overdue."
+
+        );
+
+        return Command::SUCCESS;
+    }
+}
+-e 
+--- END: app/Console/Commands/UpdateOverdueLoans.php ---
+
+--- START: app/Console/Commands/SystemDatabaseBackup.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\File;
+use Carbon\Carbon;
+
+class SystemDatabaseBackup extends Command
+{
+    /**
+     * The name and signature of the console command used via terminal.
+     * @var string
+     */
+    protected $signature = 'chama:backup';
+
+    /**
+     * The console command tracking description statement.
+     * @var string
+     */
+    protected $description = 'Safely clones, compresses, and archives the live SQLite binary database file with a 30-day automated storage cleanup sweep.';
+
+    /**
+     * Execute the console command tracking logic.
+     */
+    public function handle()
+    {
+        $this->info('🚀 Initializing institutional-grade SQLite core ledger backup sequence...');
+
+        // 1. Define source database directory and path constraints
+        $sourceDbPath = database_path('database.sqlite');
+
+        if (!File::exists($sourceDbPath)) {
+            $this->error('🛑 System Backup Failure: The target live SQLite file binary [database/database.sqlite] was not found on this server node.');
+            return self::FAILURE;
+        }
+
+        // 2. Establish backup destination folder variables inside your framework storage path
+        $backupDirectory = storage_path('app/private/backups');
+        if (!File::isDirectory($backupDirectory)) {
+            File::makeDirectory($backupDirectory, 0755, true, true);
+        }
+
+        // 3. Generate a clean chronological timestamp-packed filename
+        $timestamp = Carbon::now()->format('Ymd_His');
+        $backupFilename = "Chama_Ledger_Snapshot_{$timestamp}.sqlite";
+        $destinationPath = $backupDirectory . '/' . $backupFilename;
+
+        try {
+            // 4. Atomically clone the active database binary file to prevent transaction lock corruption
+            if (File::copy($sourceDbPath, $destinationPath)) {
+                $this->info("💾 Snapshot compiled successfully: [storage/app/private/backups/{$backupFilename}]");
+                
+                // Log a trace record directly into your centralized audit logs table via loose array strings
+                \Illuminate\Support\Facades\DB::table('audit_logs')->insert([
+                    'user_id'     => 1, // Attributed to the core system cron manager user ID
+                    'action'      => 'database_backup_compiled',
+                    'entity_type' => 'System\Utility',
+                    'entity_id'   => 0,
+                    'description' => "System Security Infrastructure: Automated database snapshot file compiled cleanly on disk [File: {$backupFilename}].",
+                    'admin_name'  => 'System Scheduler Cron',
+                    'admin_email' => 'scheduler@chama.test',
+                    'ip_address'  => '127.0.0.1',
+                    'created_at'  => now(),
+                    'updated_at'  => now()
+                ]);
+            }
+        } catch (\Exception $e) {
+            $this->error('🛑 Operational File IO Failure: ' . $e->getMessage());
+            return self::FAILURE;
+        }
+
+        // ==========================================================================
+        // 🚀 AUTOMATED STORAGE CLEANUP SWEEP (PRUNE OLD ARCHIVES PAST 30 DAYS)
+        // ==========================================================================
+        $this->info('🔍 Running storage cleanup sweep to prune historical file archives past 30 days...');
+        
+        $allFiles = File::files($backupDirectory);
+        $pruneThresholdDate = Carbon::now()->subDays(30);
+        $prunedCount = 0;
+
+        foreach ($allFiles as $file) {
+            // Read the individual file modification timestamp parameters
+            $fileMTime = Carbon::createFromTimestamp($file->getMTime());
+
+            // If the backup file age exceeds 30 days, purge it permanently from disk columns
+            if ($fileMTime->lessThan($pruneThresholdDate) && $file->getExtension() === 'sqlite') {
+                File::delete($file->getPathname());
+                $prunedCount++;
+                $this->warn("🗑️ Pruned Expired Archive: [{$file->getFilename()}] (Exceeded 30-day group shelf-life retention limits)");
+            }
+        }
+
+        $this->info("🏁 System Database Backup Module complete. Archived 1 fresh snapshot file. Pruned {$prunedCount} stale records.");
+        return self::SUCCESS;
+    }
+}
+
+-e 
+--- END: app/Console/Commands/SystemDatabaseBackup.php ---
+
+--- START: app/Console/Commands/ApplyOverdueLoanPenalties.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Loan;
+use Carbon\Carbon;
+
+class ApplyOverdueLoanPenalties extends Command
+{
+    protected $signature = 'chama:apply-penalties';
+    protected $description = 'Automatically sweeps active credit books and appends fine penalties to overdue installment profiles at midnight.';
+
+    public function handle()
+    {
+        // 1. Locate all active or ongoing credit contracts past their due deadlines
+        $overdueLoans = Loan::whereIn('loan_status', ['active', 'ongoing', 'overdue'])
+            ->where('due_date', '<', Carbon::today())
+            ->get();
+
+        foreach ($overdueLoans as $loan) {
+            // Define standard flat fine penalty (e.g., KES 200) or calculate percentage rates
+            $flatFineCharge = 200.00; 
+
+            $loan->increment('penalty_amount', $flatFineCharge);
+            $loan->update(['loan_status' => 'overdue']);
+
+            \App\Services\LoanTimelineService::record(
+                $loan, 
+                'penalty_applied', 
+                "Automated System Sweep: Appended overdue compliance penalty fine of KES " . number_format($flatFineCharge, 2) . " due to missed final maturity deadline."
+            );
+        }
+
+        $this->info('🚀 Overdue credit sweep complete. Penalties appended to ledger tracks.');
+    }
+}
+
+-e 
+--- END: app/Console/Commands/ApplyOverdueLoanPenalties.php ---
+
+--- START: app/Console/Commands/SendOverdueLoanReminders.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Loan;
+use App\Models\AuditLog;
+use Carbon\Carbon;
+
+class SendOverdueLoanReminders extends Command
+{
+    /**
+     * The name and signature of the console command.
+     */
+    protected $signature = 'notify:loan-reminders';
+
+    /**
+     * The console command description.
+     */
+    protected $description = 'Scan credit schedules, identify overdue arrears accounts, and trigger SMS reminders.';
+
+    /**
+     * Execute the console command.
+     */
+    public function handle()
+    {
+        $this->info('🚀 Initializing Master Overdue Loan Registry Scan...');
+
+        // 1. ISOLATE DELINQUENT ACCOUNTS: Find active loans that have passed their due date
+        $overdueLoans = Loan::with('borrower')
+            ->whereIn('loan_status', ['active', 'ongoing', 'overdue'])
+            ->where('balance', '>', 0)
+            ->where('due_date', '<', Carbon::now())
+            ->get();
+
+        if ($overdueLoans->isEmpty()) {
+            $this->info('✓ Clean Books State: No delinquent credit accounts found today.');
+            return Command::SUCCESS;
+        }
+
+        $notifiedCount = 0;
+
+        foreach ($overdueLoans as $loan) {
+            $member = $loan->borrower;
+            if (!$member || !$member->contact_no) { continue; }
+
+            $memberName = $member->firstname . ' ' . $member->lastname;
+            $phoneTarget = $member->contact_no;
+            $outstandingAmount = number_format($loan->balance, 2);
+            $deadlineDate = Carbon::parse($loan->due_date)->format('d M Y');
+
+            // 2. COMPILE THE TEXT PACKETS (Universal accessibility language)
+            $smsMessage = "Jambo {$member->firstname}, your Chama Loan account #{$loan->id} is OVERDUE. Your outstanding balance is KES {$outstandingAmount} against the deadline of {$deadlineDate}. Please clear your arrears immediately to secure your credit score health ranking. Thank you.";
+
+            // 3. TRIGGER YOUR THIRD-PARTY GATEWAY CHANNEL (e.g., Africa's Talking API wrapper)
+            $smsStatus = $this->dispatchSmsGateway($phoneTarget, $smsMessage);
+
+            if ($smsStatus) {
+                $notifiedCount++;
+
+                // 4. COMMIT TO THE SECURITY LEDGER: Record the tracking entry
+                AuditLog::create([
+                    'user_id'     => null, // System automated service action
+                    'action'      => 'sms_reminder_dispatched',
+                    'entity_type' => 'App\Models\Loan',
+                    'entity_id'   => $loan->id,
+                    'description' => "Automated Reminder: Dispatched debt recovery SMS message alert to member [{$memberName}] at line [{$phoneTarget}] tracking KES {$outstandingAmount} in overdue arrears.",
+                    'admin_name'  => 'CRON ENGINE SERVICE',
+                    'admin_email' => 'cron-automation@chama.internal',
+                    'old_values'  => ['loan_balance' => $loan->balance, 'due_date' => $loan->due_date],
+                    'new_values'  => ['sms_dispatched_status' => 'SUCCESS', 'phone_target' => $phoneTarget],
+                    'ip_address'  => '127.0.0.1'
+                ]);
+            }
+        }
+
+        $this->info("✓ Execution Complete: Securely notified {$notifiedCount} delinquent accounts.");
+        return Command::SUCCESS;
+    }
+
+    /**
+     * Sandbox SMS gateway dispatch channel tool wrapper.
+     */
+    protected function dispatchSmsGateway($phone, $message)
+    {
+        // Place your live Africa's Talking, Twilio, or local provider client execution code lines here.
+        // For right now, we return true to let our transaction audit trackers log states cleanly.
+        \Log::info("SMS SENT TO {$phone}: {$message}");
+        return true;
+    }
+}
+
+-e 
+--- END: app/Console/Commands/SendOverdueLoanReminders.php ---
+
+--- START: app/Console/Commands/GenerateMonthlyContributions.php ---
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\ContributionAutomationService;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+
+#[Signature('app:generate-monthly-contributions')]
+#[Description('Command description')]
+
+class GenerateMonthlyContributions extends Command
+{
+
+    protected $signature = 'chama:generate-contributions';
+
+    protected $description = 'Generate monthly contribution expectations for all members';
+    
+    /**
+     * Execute the console command.
+     */
+    public function handle()
+    {
+        $service = new ContributionAutomationService();
+        $service->generateMonthlyContributions();
+
+        $this->info('Monthly contributions generated successfully.');
+    }
+}
+-e 
+--- END: app/Console/Commands/GenerateMonthlyContributions.php ---
+
+--- START: app/Console/Kernel.php ---
+<?php
+
+namespace App\Console;
+
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
+
+class Kernel extends ConsoleKernel
+{
+    /**
+     * Define the application's command schedule.
+     */
+    protected function schedule(Schedule $schedule): void
+    {
+        $schedule->command('chama:run-cycle')->monthly();
+        $schedule->command('loans:update-overdue')->daily();
+    }
+
+    /**
+     * Register the commands for the application.
+     */
+    protected function commands(): void
+    {
+        $this->load(__DIR__.'/Commands');
+
+        require base_path('routes/console.php');
+    }
+
+}
+-e 
+--- END: app/Console/Kernel.php ---
+

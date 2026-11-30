@@ -162,6 +162,17 @@
 
                 </div>
 
+                <div>
+                    <p>_</p>
+                </div>
+
+                <div>
+                    <label class="text-sm text-gray-600">Registration Date </label>
+                        <input type="date" name="registration_date" 
+                            value="{{ date('Y-m-d') }}" 
+                                class="w-full border rounded-xl p-3 mt-1 focus:ring-2 focus:ring-blue-500" required>
+                </div>
+
                 <div class="mt-4">
 
                     <label class="text-sm text-gray-600">
@@ -320,6 +331,13 @@
                            class="w-full border rounded-xl p-3"
                            placeholder="Address">
 
+                </div>
+
+                <div>
+                    <label class="text-sm text-gray-600">Registration Date </label>
+                        <input type="date" name="registration_date" 
+                            value="{{ date('Y-m-d') }}" 
+                                class="w-full border rounded-xl p-3 mt-1 focus:ring-2 focus:ring-blue-500" required>
                 </div>
 
             </div>

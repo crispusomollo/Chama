@@ -2,10 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+
 use Illuminate\Database\Eloquent\Model;
 
 class Borrower extends Model
 {
+    use HasFactory;
+
    protected $fillable = [
         'firstname',
         'middlename',
@@ -15,6 +19,8 @@ class Borrower extends Model
         'email',
         'tax_id',
         'chama_id',
+        'registration_date',
+        'borrower_status',
     ];
 
     public function getFullNameAttribute()

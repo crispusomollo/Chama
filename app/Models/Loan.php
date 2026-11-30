@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use App\Services\LoanTimelineService;
 
 class Loan extends Model
 {
@@ -22,6 +23,9 @@ class Loan extends Model
         |--------------------------------------------------------------------------
         */
 
+        'requested_amount',
+        'approved_amount',
+
         'amount',
         'principal_amount',
 
@@ -32,8 +36,13 @@ class Loan extends Model
 
         'loan_date',
         'due_date',
+
         'disbursed_at',
         'disbursement_date',
+        'disbursed_by',
+        
+        'approved_at',
+        'approved_by',
 
         /*
         |--------------------------------------------------------------------------
@@ -44,6 +53,12 @@ class Loan extends Model
         'total_payable',
         'monthly_installment',
         'balance',
+
+        'total_repaid',
+        'outstanding_balance',
+
+        'penalty_amount',
+        'penalty_applied',
 
         /*
         |--------------------------------------------------------------------------
@@ -62,6 +77,8 @@ class Loan extends Model
 
         'application_status',
         'loan_status',
+
+        'completed_at',
     ];
 
     /*
@@ -72,7 +89,8 @@ class Loan extends Model
 
     public function borrower()
     {
-        return $this->belongsTo(Borrower::class);
+        //return $this->belongsTo(Borrower::class);
+        return $this->belongsTo(Borrower::class, 'borrower_id');
     }
 
     public function repayments()
@@ -161,7 +179,7 @@ class Loan extends Model
     |--------------------------------------------------------------------------
     */
 
-    public function recalculateLoan()
+    /*public function recalculateLoan()
     {
         $paid = $this->totalRepaid();
 
@@ -169,7 +187,7 @@ class Loan extends Model
         |--------------------------------------------------------------------------
         | BALANCE
         |--------------------------------------------------------------------------
-        */
+        
 
         $this->balance = $this->total_payable - $paid;
 
@@ -182,7 +200,7 @@ class Loan extends Model
         |--------------------------------------------------------------------------
         | STATUS ENGINE
         |--------------------------------------------------------------------------
-        */
+        
 
         if ($this->balance <= 0) {
 
@@ -203,7 +221,7 @@ class Loan extends Model
         |--------------------------------------------------------------------------
         | OVERDUE CHECK
         |--------------------------------------------------------------------------
-        */
+        
 
         if (
             $this->due_date &&
@@ -215,7 +233,327 @@ class Loan extends Model
         }
 
         $this->save();
+    }*/
+
+
+        /******WORKING********/
+
+    /*public function recalculateLoan()
+    {
+    
+        $previousStatus = $this->getOriginal('loan_status');
+        $paid = round($this->totalRepaid(), 2);
+
+        /*
+        |--------------------------------------------------------------------------
+        | FINANCIALS
+        |--------------------------------------------------------------------------
+        *
+
+        $balance = round(
+            $this->total_payable - $paid,
+            2
+        );
+
+        if ($balance < 0) {
+            $balance = 0;
+        }
+
+        $this->balance = $balance;
+
+        $this->total_repaid = $paid;
+
+        $this->outstanding_balance = $balance;
+
+        /*
+        |--------------------------------------------------------------------------
+        | STATUS ENGINE
+        |--------------------------------------------------------------------------
+        */
+
+        /*if ($balance <= 0) {
+
+            $this->loan_status = 'completed';
+
+            if (!$this->completed_at) {
+                $this->completed_at = now();
+            }*
+        
+            $settlementTolerance = 0.50;
+
+            if ($balance <= $settlementTolerance) {
+
+            $balance = 0;
+
+                $this->balance = 0;
+
+                $this->outstanding_balance = 0;
+
+                $this->loan_status = 'completed';
+
+            if (!$this->completed_at) {
+                $this->completed_at = now();
+            }
+
+        } elseif ($paid > 0) {
+
+            $this->loan_status = 'ongoing';
+
+            $this->completed_at = null;
+
+        } elseif ($this->disbursement_date || $this->disbursed_at) {
+
+            $this->loan_status = 'active';
+
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | OVERDUE CHECK
+        |--------------------------------------------------------------------------
+        *
+
+        if (
+            $this->due_date &&
+            now()->greaterThan($this->due_date) &&
+            $balance > 0
+        ) {
+            $this->loan_status = 'overdue';
+        }
+
+        $this->save();
+
+ 
+        if (
+            $previousStatus !== 'overdue' &&
+            $this->loan_status === 'overdue'
+        )
+        {
+            LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            'Loan moved to overdue status'
+            );
+        }
+
+        if ($balance <= $settlementTolerance) {
+
+            $balance = 0;
+
+            $this->balance = 0;
+
+            $this->outstanding_balance = 0;
+
+            $this->loan_status = 'completed';
+
+        if (!$this->completed_at) {
+            $this->completed_at = now();
+        }
+      }
+
+
+      if (
+            $previousStatus !== 'completed'
+            && $this->loan_status === 'completed'
+        ) {
+
+        LoanTimelineService::record(
+
+        $this,
+
+        'loan_completed',
+
+        'Loan fully settled'
+
+        );
     }
+
+
+    if (!$this->completed_at) {
+
+    $this->completed_at = now();
+
+    LoanTimelineService::record(
+        $this,
+        'loan_completed',
+        'Loan fully settled'
+        );
+    }
+
+
+    }
+
+
+    //Generate Schedule Automatically 
+
+    public function generateSchedule()
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | CLEAR OLD SCHEDULE
+        |--------------------------------------------------------------------------
+        *
+
+        $this->schedules()->delete();
+
+        /*
+        |--------------------------------------------------------------------------
+        | LOAN VALUES
+        |--------------------------------------------------------------------------
+        *
+
+        $balance = $this->total_payable;
+
+        $months = $this->duration_months;
+
+        $monthlyPrincipal =
+            $this->amount / $months;
+
+        $monthlyInterest =
+            $this->interest_amount / $months;
+
+        $monthlyInstallment =
+            $this->monthly_installment;
+
+        /*
+        |--------------------------------------------------------------------------
+        | BUILD SCHEDULE
+        |--------------------------------------------------------------------------
+        *
+
+        for ($i = 1; $i <= $months; $i++) {
+
+            $balance -= $monthlyInstallment;
+
+            $this->schedules()->create([
+
+                'installment_number' => $i,
+
+                'due_date' => now()->addMonths($i),
+
+                'principal_amount' => $monthlyPrincipal,
+
+                'interest_amount' => $monthlyInterest,
+
+                'installment_amount' => $monthlyInstallment,
+
+                'balance_after' => max($balance, 0),
+
+                'status' => 'pending',
+            ]);
+          }
+        } END OF WORKING */
+
+
+    //NEW MODIFIED
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | FIXED RECONCILIATION ENGINE (Safe from Infinite Loops)
+    |--------------------------------------------------------------------------
+    */
+    public function recalculateLoan()
+    {
+        $previousStatus = $this->getOriginal('loan_status');
+        $paid = round($this->totalRepaid(), 2);
+        $settlementTolerance = 0.50;
+
+        $balance = round($this->total_payable - $paid, 2);
+        if ($balance < 0) {
+            $balance = 0;
+        }
+
+        $this->balance = $balance;
+        $this->total_repaid = $paid;
+        $this->outstanding_balance = $balance;
+
+        /*
+        |--------------------------------------------------------------------------
+        | STATUS CALCULATION
+        |--------------------------------------------------------------------------
+        */
+        if ($balance <= $settlementTolerance) {
+            $this->balance = 0;
+            $this->outstanding_balance = 0;
+            $this->loan_status = 'completed';
+            
+            // Only set a timestamp if it isn't set yet
+            if (!$this->completed_at) {
+                $this->completed_at = now();
+            }
+        } elseif ($paid > 0) {
+            $this->loan_status = 'ongoing';
+            $this->completed_at = null;
+        } elseif ($this->disbursement_date || $this->disbursed_at) {
+            $this->loan_status = 'active';
+            $this->completed_at = null;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | OVERDUE VALIDATION BOUNDARY
+        |--------------------------------------------------------------------------
+        */
+        if ($this->due_date && now()->greaterThan(\Carbon\Carbon::parse($this->due_date)) && $this->balance > 0) {
+            $this->loan_status = 'overdue';
+        }
+
+        // 🚀 THE CRITICAL FIX: Use quietSave() or save directly without triggering loops
+        $this->save();
+
+        /*
+        |--------------------------------------------------------------------------
+        | TIMELINE LOGGER HOOKS (Now isolated safely out of loop scope)
+        |--------------------------------------------------------------------------
+        */
+        if ($previousStatus !== 'overdue' && $this->loan_status === 'overdue') {
+            LoanTimelineService::record($this, 'loan_overdue', 'Loan moved to overdue status');
+        }
+
+        if ($previousStatus !== 'completed' && $this->loan_status === 'completed') {
+            LoanTimelineService::record($this, 'loan_completed', 'Loan fully settled');
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | FIXED REPAYMENT CALENDAR GENERATOR (Locked to Disbursement Date)
+    |--------------------------------------------------------------------------
+    */
+    public function generateSchedule()
+    {
+        $this->schedules()->delete();
+
+        $balance = $this->total_payable;
+        $months = $this->duration_months;
+
+        $monthlyPrincipal = $this->amount / $months;
+        $monthlyInterest = $this->interest_amount / $months;
+        $monthlyInstallment = $this->monthly_installment;
+
+        // 🚀 THE FIX: Calculate calendar months starting from the base loan date
+        $startDate = $this->disbursed_at ? \Carbon\Carbon::parse($this->disbursed_at) : \Carbon\Carbon::parse($this->loan_date);
+
+        for ($i = 1; $i <= $months; $i++) {
+            $balance -= $monthlyInstallment;
+            
+            // Increment cleanly based on the base date signature
+            $calculatedDueDate = (clone $startDate)->addMonths($i);
+
+            $this->schedules()->create([
+                'installment_number' => $i,
+                'due_date'           => $calculatedDueDate->format('Y-m-d'),
+                'principal_amount'   => round($monthlyPrincipal, 2),
+                'interest_amount'    => round($monthlyInterest, 2),
+                'installment_amount' => round($monthlyInstallment, 2),
+                'balance_after'      => max(round($balance, 2), 0),
+                'status'             => 'pending',
+            ]);
+        }
+    }
+
+
 
     /*
     |--------------------------------------------------------------------------
@@ -263,66 +601,6 @@ class Loan extends Model
     );
     }
 
-    //Generate Schedule Automatically
-
-    public function generateSchedule()
-    {
-        /*
-        |--------------------------------------------------------------------------
-        | CLEAR OLD SCHEDULE
-        |--------------------------------------------------------------------------
-        */
-
-        $this->schedules()->delete();
-
-        /*
-        |--------------------------------------------------------------------------
-        | LOAN VALUES
-        |--------------------------------------------------------------------------
-        */
-
-        $balance = $this->total_payable;
-
-        $months = $this->duration_months;
-
-        $monthlyPrincipal =
-            $this->amount / $months;
-
-        $monthlyInterest =
-            $this->interest_amount / $months;
-
-        $monthlyInstallment =
-            $this->monthly_installment;
-
-        /*
-        |--------------------------------------------------------------------------
-        | BUILD SCHEDULE
-        |--------------------------------------------------------------------------
-        */
-
-        for ($i = 1; $i <= $months; $i++) {
-
-            $balance -= $monthlyInstallment;
-
-            $this->schedules()->create([
-
-                'installment_number' => $i,
-
-                'due_date' => now()->addMonths($i),
-
-                'principal_amount' => $monthlyPrincipal,
-
-                'interest_amount' => $monthlyInterest,
-
-                'installment_amount' => $monthlyInstallment,
-
-                'balance_after' => max($balance, 0),
-
-                'status' => 'pending',
-            ]);
-          }
-        }
-
 
     //Auto-Calculate Overdue Loans
 
@@ -368,6 +646,26 @@ class Loan extends Model
 
             'balance' => $this->balance + $penalty,
         ]);
+
+            /*LoanTimelineService::record(
+
+            $this,
+
+            'loan_overdue',
+
+            "Penalty applied: KES {$penalty}"
+
+            );*/
+
+        LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            'Loan marked as overdue and penalty applied',
+            [
+                'penalty' => $penalty
+            ]
+        );
+
     }
 
     public static function processOverdues()
@@ -386,6 +684,72 @@ class Loan extends Model
                 $loan->applyPenalty();
             }
         }
+    }
+
+    public function approvedBy()
+    {
+        return $this->belongsTo(
+            User::class,
+            'approved_by'
+        );
+    }
+
+    public function disbursedBy()
+    {
+        return $this->belongsTo(
+            User::class,
+            'disbursed_by'
+        );
+    }
+
+
+    public function healthStatus()
+    {
+        if ($this->loan_status === 'completed') {
+            return 'healthy';
+        }
+
+        if ($this->penalty_amount > 0) {
+            return 'watchlist';
+        }
+
+        if (
+            now()->gt($this->due_date) &&
+            $this->balance > 0
+        ) {
+            return 'non_performing';
+        }
+
+        return 'performing';
+    }
+
+    public function histories()
+	{
+    return $this->hasMany(LoanHistory::class)
+        ->latest();
+	}
+
+    // In app/Models/Loan.php
+
+    public function getStatusAttribute()
+    {
+        // If the loan is not yet disbursed, it's not "active"
+        if ($this->loan_status === 'not_disbursed') {
+            return 'Pending/Not Disbursed';
+        }
+
+        // If the balance is zero or negative, it's fully paid
+        if ($this->balance <= 0) {
+            return 'Paid';
+        }
+
+        // Check if the due date has passed
+        if (\Carbon\Carbon::parse($this->due_date)->isPast()) {
+            return 'Overdue';
+        }
+
+        // Otherwise, it's currently active
+        return 'Active';
     }
 
 }

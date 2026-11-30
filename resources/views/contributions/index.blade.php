@@ -1,828 +1,314 @@
 @extends('layouts.erp')
 
-@section('title', 'Contributions')
+@section('title', 'Contributions Desk')
 
 @section('content')
 
-
-<div x-data="{
-    openCreate: false,
-    openEdit: false,
-    selectedContribution: null
-}" class="space-y-6">
-
-    {{-- HEADER --}}
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-
-    {{-- PAGE TITLE --}}
-    <div>
-        <h2 class="text-2xl font-bold text-gray-800">
-            Contributions Control Center
-        </h2>
-
-        <p class="text-sm text-gray-500">
-            Manage member contributions, compliance, and ledger reports
-        </p>
-    </div>
-
-    {{-- ACTION BUTTONS --}}
-    <div class="flex flex-wrap items-center gap-3">
-
-        {{-- NEW CONTRIBUTION --}}
-        <button
-            @click="openCreate = true"
-            class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl shadow-sm transition">
-
-            + New Contribution
-
-        </button>
-
-        {{-- COMPLIANCE CENTER --}}
-        <a href="{{ route('contributions.schedules') }}"
-           class="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-xl shadow-sm transition">
-
-            Compliance Center
-
-        </a>
-
-        {{-- LEDGER --}}
-        <a href="{{ route('contributions.ledger') }}"
-           class="bg-gray-800 hover:bg-black text-white px-4 py-2 rounded-xl shadow-sm transition">
-
-            View Ledger
-
-        </a>
-
-        </div>
-
-    </div>
+<div class="space-y-6">
 
 
-    <!-- Quick Summary Banner -->
 
-    <div class="bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl p-5 shadow">
-
-    <div class="flex justify-between items-center">
-
+    <!-- ========================================== -->
+    <!-- 🏛️ GLOBAL TOP ERP STICKY BANNER BAR (RESTORED) -->
+    <!-- ========================================== -->
+    <div class="bg-white p-4 rounded-xl shadow border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-            <h2 class="text-xl font-bold">
-                Contribution Control Center
+            <h2 class="text-xl font-bold text-gray-800">
+                Contributions Counter Workspace
             </h2>
-
-            <p class="text-sm text-blue-100 mt-1">
-                Monitor collections, arrears, member payment activity, and contribution performance.
+            <p class="text-xs text-gray-500 mt-0.5">
+                Central ledger space for processing real-time member transaction deposits, generating master receipts, and viewing compliance parameters.
             </p>
         </div>
-
-        <div class="text-right">
-            <p class="text-sm text-blue-100">
-                Current Period
-            </p>
-
-            <p class="text-2xl font-bold">
-                {{ now()->format('F Y') }}
-            </p>
+        <div class="text-xs font-bold text-gray-400 font-mono bg-gray-50 border border-gray-100 p-2 rounded-lg">
+            Active Fiscal Month: {{ now()->format('F Y') }}
         </div>
-
     </div>
-
-</div>
-
-    {{-- KPI ROW --}}
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-
-        <div class="bg-white p-5 rounded-xl shadow">
-            <p class="text-sm text-gray-500">This Month Total</p>
-            <p class="text-2xl font-bold text-green-600">
-                KES {{ number_format($monthlyTotal) }}
-            </p>
-        </div>
-
-        <div class="bg-white p-5 rounded-xl shadow">
-            <p class="text-sm text-gray-500">Members Paid</p>
-            <p class="text-2xl font-bold text-blue-600">
-                {{ $paidCount }}
-            </p>
-        </div>
-
-        <div class="bg-white p-5 rounded-xl shadow">
-            <p class="text-sm text-gray-500">Members Pending</p>
-            <p class="text-2xl font-bold text-red-600">
-                {{ $pendingCount }}
-            </p>
-        </div>
-
-        <div class="bg-white p-5 rounded-xl shadow">
-            <p class="text-sm text-gray-500">Total Contributions</p>
-            <p class="text-2xl font-bold text-gray-800">
-                KES {{ number_format($totalContributions) }}
-            </p>
-        </div>
-
-    </div>
-
 
     
+    <!-- ========================================== -->
+    <!-- 📊 THE SUMMARY STATISTICS BANNER -->
+    <!-- ========================================== -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        
+        <!-- Card 1: Monthly Collections Total Balance -->
+        <div class="bg-white p-4 rounded-xl shadow border-l-4 border-blue-500">
+            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">This Month's Collections</p>
+            <h3 class="text-base font-black text-gray-800 mt-0.5">KES {{ number_format($monthlyTotal ?? 0, 2) }}</h3>
+        </div>
 
+        <!-- Card 2: Cumulative Capital Pool -->
+        <div class="bg-white p-4 rounded-xl shadow border-l-4 border-green-500">
+            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total Cumulative Funds</p>
+            <h3 class="text-base font-black text-green-600 mt-0.5">KES {{ number_format($totalContributions ?? 0, 2) }}</h3>
+        </div>
 
-{{-- TREASURER ANALYTICS --}}
-<div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <!-- Card 3: Members Paid (Current Month Click Link) -->
+        <a href="{{ route('contributions.schedules', ['status' => 'paid']) }}" 
+           class="bg-white p-4 rounded-xl shadow border-l-4 border-indigo-500 hover:shadow-md hover:border-indigo-600 transition block group">
+            <div class="flex justify-between items-start">
+                <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider group-hover:text-indigo-600 transition">Members Paid</p>
+                <span class="text-indigo-500 font-bold text-[10px] group-hover:underline">View →</span>
+            </div>
+            <h3 class="text-base font-black text-gray-800 mt-0.5">{{ $paidCount ?? 0 }} Paid</h3>
+        </a>
 
-    {{-- EXPECTED COLLECTIONS --}}
-    <div class="bg-white rounded-xl shadow p-5">
+        <!-- Card 4: Pending Deficit Accounts (Current Month Default Click Link) -->
+        <a href="{{ route('contributions.schedules', ['status' => 'pending']) }}" 
+           class="bg-white p-4 rounded-xl shadow border-l-4 border-amber-500 hover:shadow-md hover:border-amber-600 transition block group">
+            <div class="flex justify-between items-start">
+                <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider group-hover:text-amber-600 transition">Pending Deficit Accounts</p>
+                <span class="text-amber-500 font-bold text-[10px] group-hover:underline">View →</span>
+            </div>
+            <h3 class="text-base font-black text-amber-600 mt-0.5">{{ $pendingCount ?? 0 }} Pending</h3>
+        </a>
 
-        <p class="text-sm text-gray-500">
-            Expected Collections
-        </p>
-
-        <h2 class="text-2xl font-bold text-indigo-600 mt-2">
-            KES {{ number_format($expectedCollections) }}
-        </h2>
 
     </div>
 
-    {{-- ACTUAL COLLECTIONS --}}
-    <div class="bg-white rounded-xl shadow p-5">
 
-        <p class="text-sm text-gray-500">
-            Actual Collections
-        </p>
-
-        <h2 class="text-2xl font-bold text-green-600 mt-2">
-            KES {{ number_format($actualCollections) }}
-        </h2>
-
-    </div>
-
-    {{-- COLLECTION RATE --}}
-    <div class="bg-white rounded-xl shadow p-5">
-
-        <p class="text-sm text-gray-500">
-            Collection Rate
-        </p>
-
-        <h2 class="text-2xl font-bold text-blue-600 mt-2">
-            {{ number_format($collectionRate, 1) }}%
-        </h2>
-
-    </div>
-
-    {{-- TOTAL ARREARS --}}
-    <div class="bg-white rounded-xl shadow p-5">
-
-        <p class="text-sm text-gray-500">
-            Outstanding Arrears
-        </p>
-
-        <h2 class="text-2xl font-bold text-red-600 mt-2">
-            KES {{ number_format($totalArrearsAmount) }}
-        </h2>
-
-    </div>
-
-</div>
-
-
-
-{{-- ANALYTICS SECTION --}}
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-    {{-- EXISTING TREND CHART --}}
-    <div class="bg-white rounded-xl shadow p-5">
-
-        <div class="flex justify-between items-center mb-4">
-
-            <div>
-                <h3 class="font-semibold text-gray-800">
-                    Monthly Contribution Trend
-                </h3>
-
-                <p class="text-sm text-gray-500">
-                    Contribution performance overview
-                </p>
+    <!-- MAIN ACTIVE ACTIONS AND LOGS WORKSPACE GRID -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
+        
+        <!-- 📝 LEFT COLUMN: DRAFT NEW CONTRIBUTION FORM -->
+        <div class="lg:col-span-1 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+            <div class="p-4 bg-gray-50/80 border-b">
+                <h3 class="font-bold text-gray-800 text-sm">Record Member Contribution</h3>
+                <p class="text-[11px] text-gray-500 mt-0.5">Post monthly deposits or allocate back-payment funds to ledger timelines.</p>
             </div>
 
-        </div>
+            <form method="POST" action="{{ route('contributions.store') }}" class="p-5 space-y-4" x-data="{ submitting: false }" @submit="submitting = true">
+                @csrf
 
-        <canvas id="monthlyTrendChart"></canvas>
+                                <!-- HIGH-SCALE AUTOCOMPLETE SEARCH COMPONENT -->
+                <div x-data="{ searchQuery: '', selectedId: '', openDropdown: false }" class="relative">
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Target Chama Member Profile *</label>
+                    <div class="relative">
+                        <input 
+                            type="text" 
+                            x-model="searchQuery" 
+                            @input="openDropdown = true"
+                            @focus="openDropdown = true"
+                            @click.away="openDropdown = false"
+                            autocomplete="off"
+                            placeholder="🔍 Type Name or Phone to filter profiles instantly..." 
+                            class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500 bg-white text-gray-800"
+                        >
+                        <input type="hidden" name="borrower_id" :value="selectedId" required>
+                    </div>
 
-    </div>
-
-    {{-- MONTHLY COLLECTION ANALYTICS --}}
-    <div class="bg-white rounded-xl shadow p-5">
-
-        <div class="flex justify-between items-center mb-4">
-
-            <div>
-                <h3 class="font-semibold text-gray-800">
-                    Monthly Collections Analytics
-                </h3>
-
-                <p class="text-sm text-gray-500">
-                    Amount collected per period
-                </p>
-            </div>
-
-        </div>
-
-        <canvas id="monthlyCollectionsChart"></canvas>
-
-    </div>
-
-</div>
-
-
-<!-- CONTRIBUTIONS SECTION -->
-
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-    <!-- PAID MEMBERS -->
-    <div class="bg-white rounded-xl shadow p-4">
-        <h3 class="font-semibold text-green-600 mb-3">
-            Paid This Month
-        </h3>
-
-        <ul class="space-y-2">
-            @forelse($paidMembers as $m)
-                <li class="p-2 bg-green-50 rounded">
-                    {{ $m->full_name }}
-                </li>
-            @empty
-                <p class="text-gray-400 text-sm">No payments yet</p>
-            @endforelse
-        </ul>
-    </div>
-
-    <!-- PENDING MEMBERS -->
-    <div class="bg-white rounded-xl shadow p-4">
-        <h3 class="font-semibold text-red-600 mb-3">
-            Pending Contributions
-        </h3>
-
-        <ul class="space-y-2">
-            @forelse($pendingMembers as $m)
-                <li class="p-2 bg-red-50 rounded flex justify-between">
-                    <span>{{ $m->full_name }}</span>
-                    <span class="text-xs text-red-500">PENDING</span>
-                </li>
-            @empty
-                <p class="text-gray-400 text-sm">Everyone has paid 🎉</p>
-            @endforelse
-        </ul>
-    </div>
-
-</div>
+                    <div x-show="openDropdown && searchQuery.length > 0" x-cloak class="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-52 overflow-y-auto divide-y divide-gray-100">
+                        <div class="flex flex-col w-full">
+                            <!-- 🚀 UPDATED SEGMENT: Evaluates borrower_status === 'active' condition directly inside the search pipeline array -->
+                            <template x-for="item in window.chamaBorrowersList.filter(b => 
+                                b.borrower_status === 'active' && (
+                                    (b.name && b.name.toLowerCase().includes(searchQuery.toLowerCase())) || 
+                                    (b.phone && String(b.phone).includes(searchQuery))
+                                )
+                            )" :key="item.id">
+                                <button type="button" @mousedown="selectedId = item.id; searchQuery = item.name; openDropdown = false;" class="w-full text-left p-2.5 text-xs hover:bg-blue-50 bg-white border-0 flex justify-between items-center transition duration-100">
+                                    <span class="font-semibold text-gray-800" x-text="item.name"></span>
+                                    <span class="text-[10px] text-gray-400 font-mono" x-text="item.phone ? '📞 ' + item.phone : 'No Phone'"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+                
 
 
-<!-- Top Contributors -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Payment Date *</label>
+                        <input type="date" name="contribution_date" value="{{ date('Y-m-d') }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500" required>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Deposit Size (KES) *</label>
+                        <input name="amount" type="number" required placeholder="e.g. 2600" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                    </div>
+                </div>
 
-<div class="bg-white rounded-xl shadow p-6">
-
-    <div class="flex justify-between items-center mb-4">
-
-        <div>
-
-            <h2 class="text-lg font-bold text-gray-800">
-                Top Contributors
-            </h2>
-
-            <p class="text-sm text-gray-500">
-                Highest contribution totals across the system.
-            </p>
-
-        </div>
-
-    </div>
-
-    <div class="space-y-3">
-
-        @forelse($topContributors as $contributor)
-
-            <div class="flex items-center justify-between border-b pb-3">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Contribution Type *</label>
+                        <select name="type" required class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                            <option value="monthly">Monthly Contribution</option>
+                            <option value="registration">New Member Registration</option>
+                            <option value="welfare">Special Welfare / Harambee Fund</option>
+                            <option value="penalty">Penalty Resolution Payment</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Transaction Reference Code (Optional)</label>
+                        <input name="transaction_code" type="text" placeholder="e.g. QX7892JK4" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                    </div>
+                </div>
 
                 <div>
-
-                    <h3 class="font-semibold text-gray-700">
-                        {{ $contributor->borrower->full_name }}
-                    </h3>
-
-                    <p class="text-xs text-gray-400">
-                        Member Contribution Ranking
-                    </p>
-
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Treasurer Processing Notes / Comments</label>
+                    <textarea 
+                        name="notes" 
+                        rows="2" 
+                        placeholder="Add specific comments regarding this deposit payment text here..." 
+                        class="w-full text-xs p-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 shadow-2xs"
+                    ></textarea>
                 </div>
 
-                <div class="text-right">
 
-                    <h3 class="font-bold text-green-600">
-                        KES {{ number_format($contributor->total) }}
-                    </h3>
-
+                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200">
+                    <label class="flex items-start gap-2.5 cursor-pointer">
+                        <input type="checkbox" name="clear_historical_arrears" value="1" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                        <div class="text-xs">
+                            <span class="font-bold text-gray-700">Clear Pre-Enrollment Arrears</span>
+                            <p class="text-[10px] text-gray-400 leading-normal mt-0.5">Check this box ONLY if the member is voluntarily purchasing older historical ledger shares from before their official registration date.</p>
+                        </div>
+                    </label>
                 </div>
 
+                <div class="border-t pt-4 flex justify-end">
+                    <button type="submit" :disabled="submitting" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-6 py-2.5 rounded-xl transition shadow-3xs">
+                        <span x-text="submitting ? 'Recording Deposit...' : '🚀 Record Deposit Receipt'"></span>
+                    </button>
+                </div>
+            </form>
+        </div>
+
+                <!-- 🗂️ RIGHT COLUMN: HISTORICAL CONTRIBUTIONS LEDGER LIST -->
+        <div class="lg:col-span-2 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+            <div class="p-4 bg-gray-50/80 border-b flex justify-between items-center">
+                <div>
+                    <h3 class="font-bold text-gray-800 text-sm">Recent Contributions Log Ledger</h3>
+                    <p class="text-[11px] text-gray-500 mt-0.5">Archived directory tracking issued master receipts and historical split logs.</p>
+                </div>
             </div>
 
-        @empty
-
-            <p class="text-gray-400 text-sm">
-                No contribution analytics available.
-            </p>
-
-        @endforelse
-
-    </div>
-
-</div>
-
-
-
-    {{-- TABLE --}}
-    <div class="bg-white rounded-xl shadow overflow-hidden">
-
-        <div class="p-4 border-b flex justify-between items-center">
-            <h3 class="font-semibold text-gray-700">Contribution Ledger (Audit Trail)</h3>
-
-            <form method="GET" class="flex gap-2">
-                <input name="search"
-                       value="{{ request('search') }}"
-                       placeholder="Search member..."
-                       class="border rounded-lg px-3 py-1 text-sm">
-
-                
-                <button class="bg-gray-800 text-white px-4 py-2 rounded-lg text-sm hover:bg-black">
-                Search
-                </button>
-            </form>
-        </div>
-
-        <table class="w-full text-sm">
-
-            <thead class="bg-gray-100 text-gray-600">
-<tr>
-    <th class="p-3 text-left">Member</th>
-    <th class="p-3 text-left">Amount</th>
-    <th class="p-3 text-left">Shares</th>
-    <th class="p-3 text-left">Insurance</th>
-    <th class="p-3 text-left">Period</th>
-    <th class="p-3 text-left">Type</th>
-    <th class="p-3 text-left">Status</th>
-    <th class="p-3 text-left">Date</th>
-    <th class="p-3 text-right">Actions</th>
-</tr>
-</thead>
-
-            <tbody>
-
-@forelse($contributions as $c)
-
-<tr class="border-b hover:bg-gray-50">
-
-    <td class="p-3 font-medium">
-        {{ $c->borrower->full_name }}
-    </td>
-
-    <td class="p-3">
-        KES {{ number_format($c->amount) }}
-    </td>
-
-    <td class="p-3">
-    <span class="font-semibold text-green-600">
-        KES {{ number_format($c->shares_amount) }}
-    </span>
-    </td>
-
-    <td class="p-3">
-    <span class="font-semibold text-blue-600">
-        KES {{ number_format($c->insurance_amount) }}
-    </span>
-    </td>
-
-    <td class="p-3">
-        {{ $c->period }}
-    </td>
-
-    <td class="p-3">
-        <span class="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs">
-            {{ strtoupper($c->type) }}
-        </span>
-    </td>
-
-    <td class="p-3">
-
-    @php
-
-        $statusClasses = [
-
-            'paid' =>
-                'bg-green-100 text-green-700 border-green-200',
-
-            'partial' =>
-                'bg-yellow-100 text-yellow-700 border-yellow-200',
-
-            'pending' =>
-                'bg-red-100 text-red-700 border-red-200',
-
-            'overdue' =>
-                'bg-red-200 text-red-900 border-red-300',
-
-        ];
-
-    @endphp
-
-    <span class="
-        px-3 py-1 rounded-full text-xs font-semibold border
-        {{ $statusClasses[$c->status] ?? 'bg-gray-100 text-gray-700' }}
-    ">
-
-        {{ strtoupper($c->status) }}
-
-    </span>
-
-</td>
-
-    <td class="p-3">
-        {{ \Carbon\Carbon::parse($c->contribution_date)->format('d M Y') }}
-    </td>
-
-    <td class="p-3 text-right space-x-2">
-
-    <a href="{{ route('contributions.receipt', $c->id) }}"
-        class="text-indigo-600 hover:text-indigo-800">
-
-        🧾 
-
-    </a>    
-    <button
-            @click='openEdit = true; selectedContribution = @json($c)'
-            class="text-yellow-600 hover:text-yellow-800">
-            ✏️
-        </button>
-
-        <form action="{{ route('contributions.destroy', $c->id) }}"
-              method="POST"
-              class="inline">
-
-            @csrf
-            @method('DELETE')
-
-            <button class="text-red-600 hover:text-red-800"
-                    onclick="return confirm('Delete contribution?')">
-                🗑
-            </button>
-
-        </form>
-
-    </td>
-
-</tr>
-
-@empty
-
-<tr>
-    <td colspan="9" class="p-6 text-center text-gray-400">
-        No contributions record found
-    </td>
-</tr>
-
-@endforelse
-
-</tbody>
-
-        </table>
-
-    </div>
-
-    {{-- PAGINATION --}}
-    <div>
-        {{ $contributions->links() }}
-    </div>
-
-    {{-- CREATE MODAL --}}
-    <div x-show="openCreate"
-         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-
-        <div @click.away="openCreate = false"
-             class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
-
-            <h2 class="text-xl font-bold mb-4">New Contribution</h2>
-
-            <form method="POST" action="{{ route('contributions.store') }}" class="space-y-4">
-                @csrf
-
-                @csrf
-
-<div>
-    <label class="text-sm text-gray-600">Member</label>
-
-    <select name="borrower_id"
-            class="w-full border rounded-lg p-2 mt-1"
-            required>
-
-        <option value="">Select Member</option>
-
-        @foreach($borrowers as $b)
-            <option value="{{ $b->id }}">
-                {{ $b->full_name }}
-            </option>
-        @endforeach
-
-    </select>
-</div>
-
-<div>
-    <label class="text-sm text-gray-600">Amount</label>
-
-    <input type="number"
-           name="amount"
-           class="w-full border rounded-lg p-2 mt-1"
-           required>
-</div>
-
-<div>
-    <label class="text-sm text-gray-600">Contribution Date</label>
-
-    <input type="date"
-           name="contribution_date"
-           value="{{ now()->format('Y-m-d') }}"
-           class="w-full border rounded-lg p-2 mt-1"
-           required>
-</div>
-
-<div>
-    <label class="text-sm text-gray-600">Contribution Type</label>
-
-    <select name="type"
-            class="w-full border rounded-lg p-2 mt-1">
-
-        <option value="monthly">Monthly</option>
-        <option value="special">Special</option>
-        <option value="welfare">Welfare</option>
-
-    </select>
-</div>
-
-<div>
-    <label class="text-sm text-gray-600">Notes</label>
-
-    <textarea name="notes"
-              rows="3"
-              class="w-full border rounded-lg p-2 mt-1"></textarea>
-</div>
-
-                <div class="flex justify-end gap-2">
-                    <button type="button"
-                            @click="openCreate = false"
-                            class="px-4 py-2 border rounded-lg">
-                        Cancel
-                    </button>
-
-                    <button class="bg-blue-600 text-white px-4 py-2 rounded-lg">
-                        Save
-                    </button>
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                    <thead class="bg-gray-100 text-gray-600 border-b">
+                        <tr>
+                            <th class="px-4 py-3 text-left">Receipt No.</th>
+                            <th class="px-4 py-3 text-left">Ref Code</th>
+                            <th class="px-4 py-3 text-left">Member Name</th>
+                            <th class="px-4 py-3 text-left">Transaction Date</th>
+                            <th class="px-4 py-3 text-right">Total Deposited</th>
+                            <th class="px-4 py-3 text-center">Actions Desk</th> <!-- 🚀 CLEAN ACTIONS HEADER -->
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @forelse($contributions as $item)
+                            <tr class="hover:bg-gray-50/50 transition {{ $item->is_reversed ? 'bg-red-50/30' : '' }}">
+                                <td class="px-4 py-3.5 font-bold font-mono text-gray-500 flex items-center gap-1">
+                                    {{ $item->receipt_no ?? '-' }}
+                                    @if($item->is_reversed)
+                                        <span class="text-[8px] bg-red-100 text-red-700 font-black px-1 rounded uppercase tracking-wide border border-red-200">VOID</span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3.5 font-mono text-slate-700 font-bold uppercase text-[11px]">
+                                    {{ $item->transaction_code ?? 'N/A' }}
+                                </td>
+                                <td class="px-4 py-3.5 font-semibold text-gray-800">{{ $item->borrower->full_name ?? 'Chama Member' }}</td>
+                                <td class="px-4 py-3.5 text-gray-600 font-medium">
+                                    {{ \Carbon\Carbon::parse($item->contribution_date)->format('d M Y') }}
+                                </td>
+                                <td class="px-4 py-3.5 text-right font-black {{ $item->is_reversed ? 'text-red-500 line-through' : 'text-green-600' }}">
+                                    KES {{ number_format($item->amount, 2) }}
+                                </td>
+                                <td class="px-4 py-3.5">
+                                    <div class="flex items-center justify-center gap-3">
+                                        
+                                        <!-- 🚀 ACTION 1: PRINT MASTER RECEIPT ICON (Textless) -->
+                                        <a href="{{ route('contributions.receipt', $item->id) }}" target="_blank" class="text-slate-500 hover:text-slate-800 p-1.5 rounded-lg hover:bg-gray-100 transition shadow-3xs border border-gray-100 flex items-center justify-center" title="Print Master Receipt">
+                                            <svg xmlns="http://w3.org" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                            </svg>
+                                        </a>
+
+                                        @if($item->is_reversed)
+                                            <!-- Voided State Placeholder -->
+                                            <span class="text-red-500 font-black cursor-not-allowed text-[11px] font-sans" title="This transaction has been voided">🛇</span>
+                                        @else
+                                            @hasanyrole('admin|treasurer')
+                                                <!-- 🚀 ACTION 2: REVERSAL INPUT MODAL CONTAINER DESK (Alpine Powered) -->
+                                                <div x-data="{ openModal: false }" class="inline-block">
+                                                    
+                                                    <!-- Icon Button to Trigger Pop-up Modal -->
+                                                    <button type="button" @click="openModal = true" class="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded-lg transition border border-red-100 flex items-center justify-center shadow-3xs" title="Reverse Transaction Voucher">
+                                                        <svg xmlns="http://w3.org" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0019 16V8a1 1 0 00-1.6-.8l-5.334 4z" />
+                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0011 16V8a1 1 0 00-1.6-.8l-5.334 4z" />
+                                                        </svg>
+                                                    </button>
+
+                                                    <!-- The Modal Backdrop Overlay Layer -->
+                                                    <div x-show="openModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center bg-black/50 backdrop-blur-2xs p-4" x-transition.opacity>
+                                                        
+                                                        <!-- The Interactive Modal Form Window Box -->
+                                                        <div @click.away="openModal = false" class="bg-white rounded-2xl border border-gray-100 shadow-2xl w-full max-w-md overflow-hidden text-left font-sans animate-fadeIn">
+                                                            <div class="p-4 bg-slate-900 text-white flex justify-between items-center font-bold text-xs uppercase tracking-wider">
+                                                                <span>🛑 Initiate Transaction Reversal Adjustment</span>
+                                                                <button type="button" @click="openModal = false" class="text-slate-400 hover:text-white font-bold text-sm leading-none">&times;</button>
+                                                            </div>
+
+                                                            <form method="POST" action="{{ route('contributions.reverse', $item->id) }}" class="p-5 space-y-4">
+                                                                @csrf
+                                                                <div class="bg-gray-50 border p-3 rounded-xl text-[11px] text-gray-600 leading-normal font-medium space-y-1">
+                                                                    <div><strong class="text-gray-400 font-semibold">Voucher Target:</strong> {{ $item->receipt_no }}</div>
+                                                                    <div><strong class="text-gray-400 font-semibold">Member Profile:</strong> {{ $item->borrower->full_name ?? 'Chama Member' }}</div>
+                                                                    <div><strong class="text-gray-400 font-semibold">Gross Amount:</strong> KES {{ number_format($item->amount, 2) }}</div>
+                                                                </div>
+
+                                                                <div>
+                                                                    <label class="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1">Mandatory Reversal Rationale Reason *</label>
+                                                                    <textarea name="reversal_reason" rows="3" required placeholder="Type the specific reason why this transaction is being voided from the active accounts books..." class="w-full text-xs p-2.5 border border-red-200 bg-red-50/10 rounded-lg focus:ring-1 focus:ring-red-500 font-medium shadow-3xs"></textarea>
+                                                                </div>
+
+                                                                <div class="bg-red-50 border border-red-100 p-3 rounded-xl flex items-start gap-2 text-red-900 leading-normal text-[11px]">
+                                                                    <span>⚠</span>
+                                                                    <div><strong>Immutable Accounting Operation Notice:</strong> This will post balanced negative entries downstream across your accounts. This action is irreversible.</div>
+                                                                </div>
+
+                                                                <div class="pt-2 flex justify-end gap-2 text-xs font-bold">
+                                                                    <button type="button" @click="openModal = false" class="px-4 py-2 border rounded-lg hover:bg-gray-50 text-gray-600 transition">Cancel</button>
+                                                                    <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-3xs transition">💾 Post Reversal</button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+
+                                                    </div> <!-- Closes Backdrop Layer -->
+                                                </div> <!-- Closes Alpine Component Container -->
+                                            @else
+                                                <span class="text-gray-300 font-normal">🛇</span>
+                                            @endhasanyrole
+                                        @endif
+
+                                    </div>
+                                </td>
+
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6" class="px-4 py-8 text-center text-gray-400 italic">No contribution receipts recorded inside system files.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            @if($contributions->hasPages())
+                <div class="p-3 border-t bg-gray-50/50">
+                    {{ $contributions->links() }}
                 </div>
-
-            </form>
-
+            @endif
         </div>
     </div>
-
-    {{-- EDIT MODAL --}}
-    <div x-show="openEdit"
-         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-
-        <div @click.away="openEdit = false"
-             class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
-
-            <h2 class="text-xl font-bold mb-4">Edit Contribution</h2>
-
-            <form :action="'/contributions/' + selectedContribution.id"
-      method="POST"
-      class="space-y-4">
-
-    @csrf
-    @method('PUT')
-
-    <div>
-        <label class="text-sm text-gray-600">Amount</label>
-
-        <input type="number"
-               name="amount"
-               x-model="selectedContribution.amount"
-               class="w-full border rounded-lg p-2 mt-1">
-    </div>
-
-    <div>
-        <label class="text-sm text-gray-600">Contribution Date</label>
-
-        <input type="date"
-               name="contribution_date"
-               x-model="selectedContribution.contribution_date"
-               class="w-full border rounded-lg p-2 mt-1">
-    </div>
-
-    <div>
-        <label class="text-sm text-gray-600">Status</label>
-
-        <select name="status"
-                x-model="selectedContribution.status"
-                class="w-full border rounded-lg p-2 mt-1">
-
-            <option value="paid">Paid</option>
-            <option value="partial">Partial</option>
-            <option value="pending">Pending</option>
-
-        </select>
-    </div>
-
-    <div>
-        <label class="text-sm text-gray-600">Type</label>
-
-        <select name="type"
-                x-model="selectedContribution.type"
-                class="w-full border rounded-lg p-2 mt-1">
-
-            <option value="monthly">Monthly</option>
-            <option value="special">Special</option>
-            <option value="welfare">Welfare</option>
-
-        </select>
-    </div>
-
-    <div>
-        <label class="text-sm text-gray-600">Notes</label>
-
-        <textarea name="notes"
-                  rows="3"
-                  x-model="selectedContribution.notes"
-                  class="w-full border rounded-lg p-2 mt-1"></textarea>
-    </div>
-
-    <div class="flex justify-end gap-2">
-
-        <button type="button"
-                @click="openEdit = false"
-                class="px-4 py-2 border rounded-lg">
-            Cancel
-        </button>
-
-        <button class="bg-yellow-600 text-white px-4 py-2 rounded-lg">
-            Update Contribution
-        </button>
-
-    </div>
-
-</form>
-
-        </div>
-    </div>
-
 </div>
 
 
+<!-- SAFE DATA INJECTION LAYER SHIELD OUTSIDE MARKSPACE -->
 <script>
-
-const ctx = document.getElementById('collectionChart');
-
-new Chart(ctx, {
-
-    type: 'line',
-
-    data: {
-
-        labels: @json($chartLabels),
-
-        datasets: [{
-
-            label: 'Monthly Contributions',
-
-            data: @json($chartData),
-
-            borderWidth: 3,
-
-            tension: 0.3,
-
-            fill: true
-
-        }]
-    },
-
-    options: {
-
-        responsive: true,
-
-        plugins: {
-
-            legend: {
-                display: true
-            }
-
-        },
-
-        scales: {
-
-            y: {
-                beginAtZero: true
-            }
-
-        }
-
-    }
-
-});
-
-
-/*
-|--------------------------------------------------------------------------
-| MONTHLY COLLECTION ANALYTICS
-|--------------------------------------------------------------------------
-*/
-
-new Chart(
-    document.getElementById('monthlyCollectionsChart'),
-    {
-        type: 'bar',
-
-        data: {
-
-            labels: {!! json_encode(
-                $monthlyAnalytics->pluck('period')
-            ) !!},
-
-            datasets: [{
-
-                label: 'KES Collected',
-
-                data: {!! json_encode(
-                    $monthlyAnalytics->pluck('total')
-                ) !!},
-
-            }]
-        }
-    }
-);
-
-
-/*
-|--------------------------------------------------------------------------
-| MONTHLY TREND CHART
-|--------------------------------------------------------------------------
-*/
-
-new Chart(
-    document.getElementById('monthlyTrendChart'),
-    {
-        type: 'line',
-
-        data: {
-
-            labels: {!! json_encode(
-                $monthlyAnalytics->pluck('period')
-            ) !!},
-
-            datasets: [{
-
-                label: 'Monthly Trend',
-
-                data: {!! json_encode(
-                    $monthlyAnalytics->pluck('total')
-                ) !!},
-
-                borderWidth: 3,
-
-                tension: 0.3,
-
-                fill: true
-
-            }]
-        },
-
-        options: {
-
-            responsive: true,
-
-            plugins: {
-
-                legend: {
-                    display: true
-                }
-
-            },
-
-            scales: {
-
-                y: {
-                    beginAtZero: true
-                }
-
-            }
-
-        }
-    }
-);
-
+    // 🚀 FIXED: Reads a pre-built clean array from the controller to avoid parsing errors
+    window.chamaBorrowersList = @json($autocompleteBorrowers);
 </script>
-
-
 
 
 

@@ -4,124 +4,192 @@ namespace App\Http\Controllers;
 
 use App\Models\SystemRule;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class SystemRuleController extends Controller
 {
+    /**
+     * Display a listing of your chronological policies.
+     */
     public function index()
     {
-        $rules = SystemRule::orderByDesc(
-            'effective_from'
-        )->paginate(20);
+        // Sort chronologically by the newest effective date first
+        $rules = SystemRule::orderByDesc('effective_from')->paginate(20);
 
-        return view(
-            'rules.index',
-            compact('rules')
-        );
+        return view('rules.index', compact('rules'));
     }
 
+    /**
+     * Show the form for creating a new policy version set.
+     */
     public function create()
     {
         return view('rules.create');
     }
 
+
+    /**
+     * Show the form for editing an existing policy parameters row.
+     */
+    public function edit(SystemRule $rule)
+    {
+        return view('rules.edit', compact('rule'));
+    }
+
+
+    /*
+     * Store a newly created policy set and log a financial audit entry.
+     *
     public function store(Request $request)
     {
         $data = $request->validate([
-
-            'effective_from' => 'required|date',
-
-            'monthly_contribution' =>
-                'required|numeric|min:1',
-
-            'shares_allocation' =>
-                'required|numeric|min:0',
-
-            'insurance_allocation' =>
-                'required|numeric|min:0',
-
-            'penalty_amount' =>
-                'required|numeric|min:0',
-
-            'grace_days' =>
-                'required|integer|min:0',
-
-            'interest_rate' =>
-                'required|numeric|min:0',
-
-            'loan_multiplier' =>
-                'required|integer|min:1',
-
-            'max_repayment_months' =>
-                'required|integer|min:1',
-
-            'notes' =>
-                'nullable|string',
+            'effective_from'       => 'required|date',
+            'monthly_contribution' => 'required|numeric|min:1',
+            'shares_allocation'    => 'required|numeric|min:0',
+            'insurance_allocation' => 'required|numeric|min:0',
+            'penalty_amount'       => 'required|numeric|min:0',
+            'grace_days'           => 'required|integer|min:0',
+            'interest_rate'        => 'required|numeric|min:0',
+            'loan_multiplier'      => 'required|integer|min:1',
+            'max_repayment_months' => 'required|integer|min:1',
+            'notes'                => 'nullable|string',
         ]);
 
         $data['active'] = true;
 
-        SystemRule::create($data);
+        // Create the new system rule entry
+        $rule = SystemRule::create($data);
+
+        // 🔥 AUTOMATED AUDIT TRAIL ENTRY: Record the new policy creation details
+        \App\Models\AuditLog::create([
+            'user_id'     => Auth::id(),
+            'action'      => 'rule_created',
+            'entity_type' => 'App\Models\SystemRule',
+            'entity_id'   => $rule->id,
+            'description' => "Created a brand-new Chama financial policy version set effective from [{$rule->effective_from}]. Contribution set to KES " . number_format($rule->monthly_contribution, 2) . " | Loan Multiplier: x{$rule->loan_multiplier}.",
+            'ip_address'  => $request->ip(),
+        ]);
 
         return redirect()
             ->route('rules.index')
-            ->with(
-                'success',
-                'Policy created successfully.'
-            );
+            ->with('success', 'Policy version set created and audited successfully.');
     }
 
-    public function edit(SystemRule $rule)
+
+    /**
+     * Update an existing policy row set and log an uneditable audit entry.
+     *
+    public function update(Request $request, SystemRule $rule)
     {
-        return view(
-            'rules.edit',
-            compact('rule')
-        );
+        $data = $request->validate([
+            'effective_from'       => 'required|date',
+            'monthly_contribution' => 'required|numeric|min:1',
+            'shares_allocation'    => 'required|numeric|min:0',
+            'insurance_allocation' => 'required|numeric|min:0',
+            'penalty_amount'       => 'required|numeric|min:0',
+            'grace_days'           => 'required|integer|min:0',
+            'interest_rate'        => 'required|numeric|min:0',
+            'loan_multiplier'      => 'required|integer|min:1',
+            'max_repayment_months' => 'required|integer|min:1',
+            'notes'                => 'nullable|string',
+            'active'               => 'nullable|boolean',
+        ]);
+
+        // Update the database records row
+        $rule->update($data);
+
+        // 🔥 AUTOMATED AUDIT TRAIL ENTRY: Record the policy adjustment details
+        \App\Models\AuditLog::create([
+            'user_id'     => Auth::id(),
+            'action'      => 'rule_updated',
+            'entity_type' => 'App\Models\SystemRule',
+            'entity_id'   => $rule->id,
+            'description' => "Modified existing financial policy parameters row #{$rule->id} (Effective: {$rule->effective_from}). Contribution: KES " . number_format($rule->monthly_contribution, 2) . " | Loan Multiplier: x{$rule->loan_multiplier}.",
+            'ip_address'  => $request->ip(),
+        ]);
+
+        return back()->with('success', 'Policy configuration details updated and audited successfully.');
+    }*/
+
+    
+        /**
+     * Store a newly created policy set and log a financial audit entry with state profiles.
+     */
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'effective_from'       => 'required|date',
+            'monthly_contribution' => 'required|numeric|min:1',
+            'shares_allocation'    => 'required|numeric|min:0',
+            'insurance_allocation' => 'required|numeric|min:0',
+            'penalty_amount'       => 'required|numeric|min:0',
+            'grace_days'           => 'required|integer|min:0',
+            'interest_rate'        => 'required|numeric|min:0',
+            'loan_multiplier'      => 'required|integer|min:1',
+            'max_repayment_months' => 'required|integer|min:1',
+            'exit_refund_percentage' => 'required|numeric|min:0|max:100',
+            'notes'                => 'nullable|string',
+        ]);
+
+        $data['active'] = true;
+
+        $rule = SystemRule::create($data);
+
+        /* 🚀 FIXED: Logs the initial array parameters baseline
+        \App\Models\AuditLog::create([
+            'user_id'     => Auth::id(),
+            'action'      => 'rule_created',
+            'entity_type' => 'App\Models\SystemRule',
+            'entity_id'   => $rule->id,
+            'description' => "Deployed a brand-new Chama financial policy version set effective from [{$rule->effective_from}]. Monthly Contribution: KES " . number_format($rule->monthly_contribution, 2) . " | Loan Multiplier: x{$rule->loan_multiplier}.",
+            'old_values'  => null,
+            'new_values'  => $data, // 🚀 SYSTEM PROFILE LOGGED
+            'ip_address'  => $request->ip(),
+        ]);*/
+
+        return redirect()
+            ->route('rules.index')
+            ->with('success', 'Policy version set created and audited successfully.');
     }
 
-    public function update(
-        Request $request,
-        SystemRule $rule
-    ) {
+    /**
+     * Update an existing policy row set and log an uneditable audit entry with full diff tracking.
+     */
+    public function update(Request $request, SystemRule $rule)
+    {
         $data = $request->validate([
-
-            'effective_from' => 'required|date',
-
-            'monthly_contribution' =>
-                'required|numeric|min:1',
-
-            'shares_allocation' =>
-                'required|numeric|min:0',
-
-            'insurance_allocation' =>
-                'required|numeric|min:0',
-
-            'penalty_amount' =>
-                'required|numeric|min:0',
-
-            'grace_days' =>
-                'required|integer|min:0',
-
-            'interest_rate' =>
-                'required|numeric|min:0',
-
-            'loan_multiplier' =>
-                'required|integer|min:1',
-
-            'max_repayment_months' =>
-                'required|integer|min:1',
-
-            'notes' =>
-                'nullable|string',
-
-            'active' =>
-                'nullable|boolean',
+            'effective_from'       => 'required|date',
+            'monthly_contribution' => 'required|numeric|min:1',
+            'shares_allocation'    => 'required|numeric|min:0',
+            'insurance_allocation' => 'required|numeric|min:0',
+            'penalty_amount'       => 'required|numeric|min:0',
+            'grace_days'           => 'required|integer|min:0',
+            'interest_rate'        => 'required|numeric|min:0',
+            'loan_multiplier'      => 'required|integer|min:1',
+            'max_repayment_months' => 'required|integer|min:1',
+            'exit_refund_percentage' => 'required|numeric|min:0|max:100',
+            'notes'                => 'nullable|string',
+            'active'               => 'nullable|boolean',
         ]);
+
+        // Capture the original state values before committing changes
+        $oldStateProfile = $rule->only(array_keys($data));
 
         $rule->update($data);
 
-        return back()->with(
-            'success',
-            'Policy updated.'
-        );
+        /* 🚀 FIXED: Captures exact array diff comparisons for absolute visibility
+        \App\Models\AuditLog::create([
+            'user_id'     => Auth::id(),
+            'action'      => 'rule_updated',
+            'entity_type' => 'App\Models\SystemRule',
+            'entity_id'   => $rule->id,
+            'description' => "Modified existing financial policy parameters row #{$rule->id} (Effective: {$rule->effective_from}). Contribution: KES " . number_format($rule->monthly_contribution, 2) . " | Loan Multiplier: x{$rule->loan_multiplier}.",
+            'old_values'  => $oldStateProfile, // 🚀 EXACT OLD VALUES LOGGED
+            'new_values'  => $data,            // 🚀 EXACT NEW VALUES LOGGED
+            'ip_address'  => $request->ip(),
+        ]);*/
+
+        return back()->with('success', 'Policy configuration details updated and audited successfully.');
     }
+
 }

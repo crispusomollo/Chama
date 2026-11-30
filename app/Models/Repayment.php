@@ -18,13 +18,15 @@ class Repayment extends Model
 
         'transaction_code',
 
-        'status',
+        'payment_status',
 
         'payment_date',
 
         'notes',
 
         'received_by',
+
+        'receipt_number',
     ];
 
     /*

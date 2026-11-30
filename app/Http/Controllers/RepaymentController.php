@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Loan;
 use App\Models\Repayment;
 use Illuminate\Http\Request;
+use App\Services\LoanTimelineService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 
 class RepaymentController extends Controller
 {
@@ -13,26 +16,14 @@ class RepaymentController extends Controller
     | CREATE REPAYMENT FORM
     |--------------------------------------------------------------------------
     */
-
     public function create(Request $request)
     {
-        $loan = Loan::with('borrower')
-            ->findOrFail($request->loan_id);
-
-        /*
-        |--------------------------------------------------------------------------
-        | ONLY REPAYABLE LOANS
-        |--------------------------------------------------------------------------
-        */
+        $loan = Loan::with('borrower')->findOrFail($request->loan_id);
 
         if (!$loan->canRepay()) {
-
             return redirect()
                 ->route('loans.index')
-                ->with(
-                    'error',
-                    'This loan cannot receive repayments.'
-                );
+                ->with('error', 'This loan cannot receive repayments.');
         }
 
         return view('repayments.create', compact('loan'));
@@ -40,211 +31,200 @@ class RepaymentController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | STORE REPAYMENT
+    | STORE REPAYMENT WITH SINGLE VAULT INFLOW ENTRY RECONCILIATION
     |--------------------------------------------------------------------------
     */
-
     public function store(Request $request)
     {
         $request->validate([
-
-            'loan_id' => 'required|exists:loans,id',
-
-            'amount' => 'required|numeric|min:1',
-
-            'payment_method' => 'required|string',
-
-            'payment_date' => 'required|date',
-
-            'notes' => 'nullable|string',
+            'loan_id'          => 'required|exists:loans,id',
+            'amount'           => 'required|numeric|min:1',
+            'payment_method'   => 'required|string|in:cash,mpesa,bank',
+            'payment_date'     => 'required|date',
+            'transaction_code' => 'nullable|string|max:100',
+            'notes'            => 'nullable|string|max:1000',
         ]);
 
-        $loan = Loan::findOrFail($request->loan_id);
-
-        /*
-        |--------------------------------------------------------------------------
-        | VALIDATE LOAN STATUS
-        |--------------------------------------------------------------------------
-        */
+        $loan = Loan::with('borrower')->findOrFail($request->loan_id);
 
         if (!$loan->canRepay()) {
-
-            return back()->with(
-                'error',
-                'This loan is not eligible for repayment.'
-            );
+            return back()->with('error', 'This loan is not eligible for repayment.');
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | PREVENT OVERPAYMENT
-        |--------------------------------------------------------------------------
-        */
 
         if ($request->amount > $loan->balance) {
-
-            return back()->with(
-                'error',
-                'Repayment amount exceeds outstanding loan balance.'
-            );
+            return back()->with('error', 'Repayment amount exceeds outstanding loan balance.');
         }
 
-
-       if ($loan->isCompleted()) {
-
-            return back()->with(
-
-            'error',
-            'This loan has already been fully repaid.'
-
-            );
+        if ($loan->isCompleted()) {
+            return back()->with('error', 'This loan has already been fully repaid.');
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | CREATE REPAYMENT
-        |--------------------------------------------------------------------------
-        */
+        // Run transaction block to ensure absolute bookkeeping integrity
+        DB::transaction(function () use ($request, $loan) {
+            
+            // 1. Create the master ledger receipt collection record journal entry row
+            $repayment = Repayment::create([
+                'loan_id'          => $loan->id,
+                'amount'           => $request->amount,
+                'payment_method'   => $request->payment_method,
+                'transaction_code' => strtoupper($request->transaction_code),
+                'payment_status'   => 'completed',
+                'status'           => 'completed',
+                'payment_date'     => $request->payment_date,
+                'notes'            => $request->notes,
+                'received_by'      => Auth::id() ?? 1,
+            ]);
 
-        //Repayment::create([
+            // 2. Distribute the cash chronologically across individual installment schedule slices
+            $remainingCash = (float) $request->amount;
 
-        //    'loan_id' => $loan->id,
+            $schedules = $loan->schedules()
+                ->whereIn('status', ['pending', 'overdue', 'partial'])
+                ->orderBy('installment_number', 'asc')
+                ->get();
 
-        //    'amount' => $request->amount,
+            foreach ($schedules as $schedule) {
+                if ($remainingCash <= 0) { break; }
 
-        //    'payment_date' => $request->payment_date,
+                $targetInstallmentAmount = $schedule->installment_amount ?? ($schedule->principal_amount + $schedule->interest_amount);
+                $alreadyPaid = $schedule->paid_amount ?? 0;
+                $currentDueBalance = round($targetInstallmentAmount - $alreadyPaid, 2);
 
-        //    'notes' => $request->notes,
-        //]);
+                if ($currentDueBalance <= 0) { continue; }
 
-        $repayment = Repayment::create([
+                if ($remainingCash >= $currentDueBalance) {
+                    $schedule->update([
+                        'paid_amount'   => $targetInstallmentAmount,
+                        'balance_after' => 0,
+                        'status'        => 'paid'
+                    ]);
+                    $remainingCash = round($remainingCash - $currentDueBalance, 2);
+                } else {
+                    $newPaidTotal = round($alreadyPaid + $remainingCash, 2);
+                    $schedule->update([
+                        'paid_amount'   => $newPaidTotal,
+                        'balance_after' => max(round($targetInstallmentAmount - $newPaidTotal, 2), 0),
+                        'status'        => 'partial'
+                    ]);
+                    $remainingCash = 0;
+                }
+            }
 
-        'loan_id' => $loan->id,
+            // ==========================================================================
+            // 🚀 FIXED CO-INTEGRATION: SINGULAR CASH BOOK RESERVES UPDATE
+            // ==========================================================================
+            // Pulled completely outside the loop. Records exactly ONE single credit transaction row
+            // for the exact incoming cash value collected, avoiding database inflation [source: 2].
+            $lastReserveBalance = DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+            $newReserveBalance = round($lastReserveBalance + $request->amount, 2);
 
-        'amount' => $request->amount,
+            $reserveId = DB::table('loan_reserves')->insertGetId([
+                'loan_id'          => $loan->id,
+                'repayment_id'     => $repayment->id,
+                'type'             => 'repayment_collection',
+                'transaction_code' => strtoupper($request->transaction_code ?? 'RPY-RECON-' . $repayment->id),
+                'description'      => "🟢 CASH INFLOW: Collected loan repayment installment of KES " . number_format($request->amount, 2) . " from member [{$loan->borrower->full_name}] via payment channel [" . strtoupper($request->payment_method) . "].",
+                'debit'            => 0,
+                'credit'           => $request->amount, // Credits exact single face value amount
+                'balance'          => $newReserveBalance,
+                'user_id'          => Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);
 
-        'payment_method' => $request->payment_method,
+            /* 📜 SECURITY AUDIT TRAIL TIMELINE MANAGEMENT INSERTS
+            \App\Models\AuditLog::create([
+                'user_id'     => Auth::id() ?? 1,
+                'action'      => 'reserve_revenue_harvested',
+                'entity_type' => 'App\Models\LoanReserve',
+                'entity_id'   => $reserveId,
+                'description' => "Treasury Sync: Credited KES " . number_format($request->amount, 2) . " back into the loan reserve vault pool following successful installment payment verification for member {$loan->borrower->full_name}.",
+                'admin_name'  => Auth::user()->name ?? 'System Officer',
+                'admin_email' => Auth::user()->email ?? 'admin@chama.test',
+                'ip_address'  => $request->ip()
+            ]);*/
 
-        'transaction_code' => $request->transaction_code,
+            // ==========================================================================
+            // 🏆 OVERHAULED INTEGRATION: CENTRALIZED FINANCIAL AUDIT LOG ENTRY
+            // ==========================================================================
+            // Captures the transaction data state and routes it to the financial stream [source: 2]
+            \App\Services\AuditTrailService::log(
+                'financial', 
+                'repayment_collected', 
+                "Treasury Sync: Collected installment repayment of KES " . number_format($request->amount, 2) . " from member [{$loan->borrower->full_name}] via payment channel [" . strtoupper($request->payment_method) . "].", 
+                $repayment, 
+                null, 
+                ['amount' => $request->amount, 'payment_method' => $request->payment_method, 'transaction_code' => $request->transaction_code]
+            );
 
-        //'status' => 'completed',
-        'status' => 'pending',
 
-        //'payment_date' => $request->payment_date,
-        'payment_date' => $request->payment_date,
+            // 3. Trigger your model's running balance reconciliation engine
+            $loan->recalculateLoan();
 
-        'notes' => $request->notes,
-
-        'received_by' => auth()->id(),
-        ]);
-
-
-        $repayment->update([
-
-        'status' => 'completed',
-
-        ]);
-
-        /*
-        |--------------------------------------------------------------------------
-        | AUTOMATIC RECONCILIATION
-        |--------------------------------------------------------------------------
-        */
-
-        $loan->recalculateLoan();
+            // 4. Log the audit activity trail timeline
+            LoanTimelineService::record(
+                $loan,
+                'repayment_received',
+                'Repayment of KES ' . number_format($repayment->amount, 2) . ' received',
+                [
+                    'amount'           => $repayment->amount,
+                    'receipt_number'   => $repayment->id,
+                    'payment_method'   => $repayment->payment_method
+                ]
+            );
+        });
 
         return redirect()
             ->route('repayments.show', $loan->id)
-            ->with(
-                'success',
-                'Repayment recorded successfully.'
-            );
+            ->with('success', '✨ Repayment recorded and central cash book vault records synchronized successfully.');
     }
 
     /*
     |--------------------------------------------------------------------------
-    | REPAYMENT LEDGER
+    | REPAYMENT LEDGER LIST DETAIL VIEW
     |--------------------------------------------------------------------------
     */
-
     public function show($id)
     {
         $loan = Loan::with([
-
-            'borrower',
-            'repayments',
-
+            'borrower', 'repayments', 'schedules' => function($query) { $query->orderBy('installment_number', 'asc'); }
         ])->findOrFail($id);
 
-        $repayments = Repayment::where(
-                'loan_id',
-                $loan->id
-            )
-            ->latest()
-            ->paginate(10);
-
-        /*
-        |--------------------------------------------------------------------------
-        | FINANCIALS
-        |--------------------------------------------------------------------------
-        */
-
-        //$totalPaid = $loan->totalRepaid();
-
-        //$outstanding = $loan->balance;
+        $repayments = Repayment::where('loan_id', $loan->id)->latest()->paginate(10);
 
         $totalPaid = $loan->totalRepaid();
-
         $outstanding = $loan->balance;
-
-        /*
-        |--------------------------------------------------------------------------
-        | REPAYMENT ANALYTICS
-        |--------------------------------------------------------------------------
-        */
-
         $totalTransactions = $repayments->total();
 
-        $latestPayment = Repayment::where(
-            'loan_id',
-        $loan->id
-        )
-        ->latest('payment_date')
-        ->first();
+        $latestPayment = Repayment::where('loan_id', $loan->id)->latest('payment_date')->first();
 
-        $completionRate = 0;
+        $completionRate = ($loan->total_payable > 0) ? ($totalPaid / $loan->total_payable) * 100 : 0;
+        $loanSchedules = $loan->schedules;
 
-        if ($loan->total_payable > 0) {
-
-        $completionRate =
-            ($totalPaid / $loan->total_payable) * 100;
-        }
-
-        return view('repayments.show', compact(
-
-            'loan',
-            'repayments',
-            'totalPaid',
-            'outstanding',
-            'totalTransactions',
-            'latestPayment',
-            'completionRate'
-        ));
+        return view('repayments.show', compact('loan', 'repayments', 'totalPaid', 'outstanding', 'totalTransactions', 'latestPayment', 'completionRate', 'loanSchedules'));
     }
 
     public function receipt($id)
     {
-        $repayment = Repayment::with([
+        $repayment = Repayment::with(['loan.borrower'])->findOrFail($id);
+        return view('repayments.receipt', compact('repayment'));
+    }
 
-            'loan.borrower',
+    public function masterReceipt($id)
+    {
+        $repayment = Repayment::with('loan.borrower')->findOrFail($id);
+        $breakdowns = \App\Models\LoanSchedule::where('loan_id', $repayment->loan_id)->orderBy('due_date', 'asc')->get();
+        $currencyBase = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
 
-        ])->findOrFail($id);
+        return view('repayments.master_receipt', compact('repayment', 'breakdowns', 'currencyBase'));
+    }
 
-        return view(
+    public function loanScheduleTimeline($loanId)
+    {
+        $loan = Loan::with('borrower')->findOrFail($loanId);
+        $schedules = \App\Models\LoanSchedule::where('loan_id', $loanId)->orderBy('due_date', 'asc')->get();
+        $currencyBase = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
 
-            'repayments.receipt',
-
-        compact('repayment')
-      );
-   }
+        return view('loans.schedule_view', compact('loan', 'schedules', 'currencyBase'));
+    }
 }

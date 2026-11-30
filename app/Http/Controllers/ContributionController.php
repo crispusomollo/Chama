@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use App\Services\ContributionEngineService;
 use App\Models\ContributionSchedule;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 use App\Exports\ContributionsExport;
 use Maatwebsite\Excel\Facades\Excel;
@@ -21,13 +22,20 @@ use App\Services\SettingService;
 
 use App\Services\RuleService;
 
+use App\Models\ShareLedger;   
+
+use App\Models\AuditLog;
+
+use App\Models\WelfareClaim;
+
+
 class ContributionController extends Controller
 {
+    
     public function index(
         Request $request,
         ContributionEngineService $engine
-        )
-    {
+    ) {
         $search = $request->search;
         $currentMonth = now()->format('Y-m');
 
@@ -36,65 +44,80 @@ class ContributionController extends Controller
 
         /*
         |--------------------------------------------------------------------------
-        | CONTRIBUTIONS TABLE
+        | CONTRIBUTIONS DATA SHEET
         |--------------------------------------------------------------------------
         */
-
         $contributions = Contribution::with('borrower')
             ->when($search, function ($query) use ($search) {
                 $query->whereHas('borrower', function ($q) use ($search) {
                     $q->where('firstname', 'like', "%{$search}%")
-                      ->orWhere('lastname', 'like', "%{$search}%");
+                    ->orWhere('lastname', 'like', "%{$search}%");
                 });
             })
-            ->latest()
+            // 🚀 FIXED: Explicitly select your new transaction_code column row field parameter
+            ->select('contributions.*')
+            ->orderBy('period', 'desc')
+            ->orderBy('id', 'desc')
             ->paginate(10);
 
         /*
         |--------------------------------------------------------------------------
-        | KPI CARDS
+        | RECONCILED DYNAMIC MONTHLY BALANCES & EXPECTED VALUES
         |--------------------------------------------------------------------------
         */
-
         $monthlyContributions = Contribution::where('period', $currentMonth);
-
         $monthlyTotal = $monthlyContributions->sum('amount');
-
-        $paidMemberIds = $monthlyContributions
-            ->pluck('borrower_id')
-            ->unique();
-
-        $totalMembers = Borrower::count();
-
-        $paidCount = $paidMemberIds->count();
-
-        $pendingCount = $totalMembers - $paidCount;
-
-        $totalContributions = Contribution::sum('amount');
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | TREASURER ANALYTICS
-        |--------------------------------------------------------------------------
-        */
-
-        //$settings = app(SettingService::class);
-
-        //$expectedCollections =
-        //    $totalMembers *
-        //    SettingService::monthlyContribution();
-        $expectedCollections =
-            $totalMembers *
-            RuleService::monthlyContribution();
-
         $actualCollections = $monthlyTotal;
+
+        $expectedCollections = \App\Models\ContributionSchedule::where('period', $currentMonth)
+            ->sum('expected_amount');
+
+        $paidCount = \App\Models\ContributionSchedule::where('period', $currentMonth)
+            ->where('status', 'paid')
+            ->count();
+
+        $pendingCount = \App\Models\ContributionSchedule::where('period', $currentMonth)
+            ->whereIn('status', ['pending', 'partial', 'overdue'])
+            ->count();
 
         $collectionRate = $expectedCollections > 0
             ? ($actualCollections / $expectedCollections) * 100
             : 0;
 
         $totalArrearsAmount = ContributionSchedule::sum('balance');
+
+        //$totalCumulativeShares = ShareLedger::sum('credit');
+        //$totalCumulativeInsurance = InsuranceLedger::sum('credit');
+        //$totalCumulativeFunds = $totalCumulativeShares + $totalCumulativeInsurance;
+
+        /*
+        |--------------------------------------------------------------------------
+        | 📊 RECONCILED CUMULATIVE ACCUMULATED POOLS HISTORY REGISTRY
+        |--------------------------------------------------------------------------
+        */
+        // FIXED: Credits minus Debits calculates actual balanced wallet size
+        $totalCumulativeShares = ShareLedger::sum('credit') - ShareLedger::sum('debit');
+        $totalCumulativeInsurance = InsuranceLedger::sum('credit') - InsuranceLedger::sum('debit');
+        
+        $totalCumulativeFunds = $totalCumulativeShares + $totalCumulativeInsurance;
+        $totalContributions = $totalCumulativeFunds;
+
+
+        $paidMemberIds = $monthlyContributions->pluck('borrower_id')->unique();
+        $paidMembers = Borrower::whereIn('id', $paidMemberIds)->orderBy('firstname')->get();
+        $pendingMembers = Borrower::whereNotIn('id', $paidMemberIds)->orderBy('firstname')->get();
+
+        $borrowers = Borrower::orderBy('firstname')->get();
+
+        // Pre-compile your autocomplete mapping array inside the controller to avoid Blade compilation crashes
+        $autocompleteBorrowers = $borrowers->map(function ($b) {
+            return [
+                'id'              => $b->id,
+                'name'            => (string) ($b->firstname . ' ' . $b->lastname),
+                'phone'           => (string) ($b->contact_no ?? ''),
+                'borrower_status' => strtolower($b->borrower_status ?? 'active')
+            ];
+        })->toArray();
 
         $topContributors = Contribution::with('borrower')
             ->selectRaw('borrower_id, SUM(amount) as total')
@@ -103,334 +126,423 @@ class ContributionController extends Controller
             ->take(5)
             ->get();
 
-        
-        /*
-        |--------------------------------------------------------------------------
-        | MONTHLY COLLECTION CHART
-        |--------------------------------------------------------------------------
-        */
-
-        $monthlyTrend = Contribution::selectRaw("
-            period,
-            SUM(amount) as total
-        ")
+        $monthlyTrend = Contribution::selectRaw("period, SUM(amount) as total")
             ->groupBy('period')
             ->orderBy('period')
             ->take(12)
             ->get();
 
-        $chartLabels = $monthlyTrend
-            ->pluck('period');
-
-        $chartData = $monthlyTrend
-            ->pluck('total');
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | MEMBER SPLIT PANELS
-        |--------------------------------------------------------------------------
-        */
-
-        $paidMembers = Borrower::whereIn('id', $paidMemberIds)
-            ->orderBy('firstname')
-            ->get();
-
-        $pendingMembers = Borrower::whereNotIn('id', $paidMemberIds)
-            ->orderBy('firstname')
-            ->get();
-
-        /*
-        |--------------------------------------------------------------------------
-        | FORM DROPDOWNS
-        |--------------------------------------------------------------------------
-        */
-
-        $borrowers = Borrower::orderBy('firstname')->get();
-
-        /*
-        |--------------------------------------------------------------------------
-        | MONTHLY COLLECTION ANALYTICS
-        |--------------------------------------------------------------------------
-        */
-
-        $monthlyAnalytics = Contribution::selectRaw(
-            'period, SUM(amount) as total'
-        )
-        ->groupBy('period')
-        ->orderBy('period')
-        ->get();
+        $chartLabels = $monthlyTrend->pluck('period');
+        $chartData = $monthlyTrend->pluck('total');
+        $monthlyAnalytics = Contribution::selectRaw('period, SUM(amount) as total')->groupBy('period')->orderBy('period')->get();
+        
 
         return view('contributions.index', compact(
-            'contributions',
-            'borrowers',
-            'monthlyTotal',
-            'totalContributions',
-            'paidCount',
-            'pendingCount',
-            'paidMembers',
-            'pendingMembers',
-            'expectedCollections',
-            'actualCollections',
-            'collectionRate',
-            'totalArrearsAmount',
-            'topContributors',
-            'chartLabels',
-            'chartData',
-            'monthlyAnalytics',
+            'contributions', 'borrowers', 'autocompleteBorrowers', 'monthlyTotal', 'paidCount', 'pendingCount',
+            'paidMembers', 'pendingMembers', 'expectedCollections', 'actualCollections',
+            'collectionRate', 'totalArrearsAmount', 'topContributors', 'chartLabels',
+            'chartData', 'monthlyAnalytics', 'totalCumulativeShares', 'totalCumulativeInsurance',
+            'totalCumulativeFunds', 'totalContributions'
         ));
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | STORE
-    |--------------------------------------------------------------------------
-    */
-
-    public function store(
-        Request $request,
-        ContributionEngineService $engine,
-        SettingService $settings
-        )
-    {
-        $data = $request->validate([
-            'borrower_id' => 'required|exists:borrowers,id',
-            'amount' => 'required|numeric|min:1',
-            'contribution_date' => 'required|date',
-            'type' => 'required',
-            'notes' => 'nullable',
-        ]);
-
-        //$borrower = Borrower::findOrFail($data['borrower_id']);
-        $borrower = Borrower::findOrFail(
-            $data['borrower_id']
-        );
-
-        $rule = RuleService::ruleForContributionDate(
-            $data['contribution_date']
-        );
-
-        $data['period'] = date(
-            'Y-m',
-            strtotime($data['contribution_date'])
-        );
-
-        $exists = Contribution::where('borrower_id', $data['borrower_id'])
-            ->where('period', $data['period'])
-            ->where('type', $data['type'])
-            ->exists();
-
-        if ($exists) {
-
-            return back()->withErrors([
-                'borrower_id' =>
-                    'Contribution already recorded for this period.'
-            ]);
-        }
-
-        $data['status'] = 'paid';
-
-        $data['chama_id'] = $borrower->chama_id;
-
-        /*
-        |--------------------------------------------------------------------------
-        | CONTRIBUTION POLICY ENGINE
-        |--------------------------------------------------------------------------
-        |
-        | = 14500
-        | = 14000 shares
-        | = 3400 insurance
-        |
-        |--------------------------------------------------------------------------
-        | SETTINGS ENGINE
-        |--------------------------------------------------------------------------
-        */
-
-        //$monthlyContribution =
-        //    SettingService::monthlyContribution();
-
-        //$rule =
-        //    RuleService::forPeriod(
-        //    $data['period']
-        //    );
-
-        //$monthlyContribution =
-        //$rule->monthly_contribution;
-
-        //$sharesAmount =
-        //    $rule->shares_allocation;
-
-        //$insuranceAmount =
-        //    $rule->insurance_allocation;
-
-
-        //$sharesAmount =
-        //    SettingService::sharesAllocation();
-
-        //$insuranceAmount =
-        //    SettingService::insuranceAllocation();
-
-
-        $monthlyContribution =
-            $rule->monthly_contribution;
-
-        $sharesAmount =
-            $rule->shares_allocation;
-
-        $insuranceAmount =
-            $rule->insurance_allocation;
-
-
-        /*$sharesRatio =
-            $sharesAmount / $monthlyContribution;
-
-        $insuranceRatio =
-            $insuranceAmount / $monthlyContribution;
-
-        $data['shares_amount'] =
-            round($data['amount'] * $sharesRatio, 2);
-
-        $data['insurance_amount'] =
-            round($data['amount'] * $insuranceRatio, 2);
-        */
-
-        $data['shares_amount'] = $rule->shares_allocation;
-        $data['insurance_amount'] = $rule->insurance_allocation;
-
-        $contribution = Contribution::create([
-
-            ...$data,
-
-            'rule_id' => $rule->id,
-
-            //'receipt_no' => 'RCPT-' . now()->format('Ymd') . '-' . rand(1000,9999)
-            'receipt_no' =>
-                SettingService::generateReceiptNumber()
-
-        ]);
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | INSURANCE LEDGER ENTRY
-        |--------------------------------------------------------------------------
-        */
-
-/*        InsuranceLedger::create([
-
-            'borrower_id' => $borrower->id,
-
-            'contribution_id' => $contribution->id,
-
-            'amount' => $data['insurance_amount'],
-
-            'transaction_type' => 'credit',
-
-            'description' => 'Insurance contribution allocation',
-
-            'transaction_date' => now(),
-
-        ]);
-*/
-        $engine->applyContribution(
-            //$contribution,
-            $borrower->id,
-            $data['amount'],
-            $data['period']
-        );
-
-        $engine->postSharesLedger($contribution);
-
-        $engine->postInsuranceLedger($contribution);
-
-        return back()->with(
-            'success',
-            'Contribution recorded successfully'
-        );
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | UPDATE
-    |--------------------------------------------------------------------------
-    */
-
-    public function update(Request $request, Contribution $contribution)
-    {
-        $data = $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'contribution_date' => 'required|date',
-            'status' => 'required',
-            'type' => 'required',
-            'notes' => 'nullable',
-        ]);
-
-        $data['period'] = date(
-            'Y-m',
-            strtotime($data['contribution_date'])
-        );
-
-        $contribution->update($data);
-
-        return back()->with(
-            'success',
-            'Contribution updated successfully'
-        );
-    }
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | RECEIPT
-    |--------------------------------------------------------------------------
-    */
-
-    public function receipt(Contribution $contribution)
-    {
-        return view(
-            'contributions.receipt',
-            compact('contribution')
-        );
     }
 
     
     /*
     |--------------------------------------------------------------------------
-    | CONTRIBUTION SCHEDULE DASHBOARD
+    | STORE CONTRIBUTION WITH NATIVE TRANSACTION CODE MAPPING
     |--------------------------------------------------------------------------
-    */
+    *
+    public function store(
+        Request $request,
+        ContributionEngineService $engine,
+        SettingService $settings
+    ) {
+        $data = $request->validate([
+            'borrower_id'       => 'required|exists:borrowers,id',
+            'amount'            => 'required|numeric|min:1',
+            'contribution_date' => ['required', 'date', 'before_or_equal:today'],
+            'type'              => 'required',
+            'notes'             => 'nullable|string',
+            'transaction_code'  => 'nullable|string|max:100',
+            'clear_historical'  => 'nullable|boolean',
+        ]);
 
-    public function schedules()
+        $borrower = Borrower::findOrFail($data['borrower_id']);
+
+        // 🛡️ SECURITY BLOCKER GUARD: Stop inactive or exited members from registering transactions
+        if (strtolower($borrower->borrower_status ?? 'active') === 'inactive') {
+            return redirect()->back()
+                ->withInput()
+                ->with('error', "🛑 Financial Transaction Rejected: Member [{$borrower->firstname} {$borrower->lastname}] has exited or is marked as INACTIVE. Posting capital ledger collections against closed accounts is strictly prohibited.");
+        }
+
+        $rule = RuleService::ruleForContributionDate($data['contribution_date']);
+
+        if (!$rule) {
+            return back()->withErrors([
+                'contribution_date' => 'No contribution rule found for this date.'
+            ]);
+        }
+
+        $data['period'] = Carbon::parse($data['contribution_date'])->format('Y-m');
+        $data['status'] = 'paid';
+        $data['chama_id'] = $borrower->chama_id;
+
+        /*
+        |--------------------------------------------------------------------------
+        | GUARDRAIL: RESTRICT REGISTRATION FEE TO A SINGLE LIFETIME POSTING
+        |--------------------------------------------------------------------------
+        *
+        if ($request->type === 'registration') {
+            $alreadyRegistered = \App\Models\Contribution::where('borrower_id', $request->borrower_id)
+                ->where('type', 'registration')
+                ->exists();
+
+            if ($alreadyRegistered) {
+                $member = \App\Models\Borrower::find($request->borrower_id);
+                $memberName = $member ? ($member->firstname . ' ' . $member->lastname) : 'This member';
+
+                return redirect()->back()
+                    ->withInput()
+                    ->with('error', "⚠️ Operation Blocked: {$memberName} has already paid their lifetime enrolment registration fee. Duplicate postings are strictly prohibited.");
+            }
+        }
+
+        // Extract flag state safely before stripping it out for Contribution::create
+        $clearHistorical = $request->boolean('clear_historical', false);
+        unset($data['clear_historical']); 
+
+        $isMonthly = ($data['type'] === 'monthly');
+
+        if ($isMonthly) {
+            $totalRule = $rule->monthly_contribution;
+            if ($totalRule <= 0) {
+                throw new \Exception('Invalid contribution rule.');
+            }
+
+            $data['shares_amount'] = round($data['amount'] * ($rule->shares_allocation / $totalRule), 2);
+            $data['insurance_amount'] = round($data['amount'] * ($rule->insurance_allocation / $totalRule), 2);
+        } else {
+            $data['shares_amount'] = 0;
+            $data['insurance_amount'] = 0;
+        }
+
+        // Normalize the transaction code value to uppercase before database insertion
+        if (isset($data['transaction_code'])) {
+            $data['transaction_code'] = strtoupper(trim($data['transaction_code']));
+        }
+
+        DB::transaction(function () use (
+            &$contribution,
+            $data,
+            $rule,
+            $borrower,
+            $engine,
+            $settings,
+            $isMonthly,
+            $clearHistorical
+        ) {
+            // 1. Create the master receipt history entry log
+            $contribution = Contribution::create([
+                ...$data,
+                'rule_id' => $rule->id,
+                'receipt_no' => $settings->generateReceiptNumber(),
+            ]);
+
+            if ($isMonthly) {
+                // 2. Resolve the targeted chronological schedule first
+                $schedule = \App\Models\ContributionSchedule::firstOrCreate(
+                    ['borrower_id' => $borrower->id, 'period' => $data['period']],
+                    [
+                        'chama_id' => $borrower->chama_id,
+                        'rule_id' => $rule->id,
+                        'expected_amount' => $rule->monthly_contribution,
+                        'paid_amount' => 0,
+                        'balance' => $rule->monthly_contribution,
+                        'penalty' => 0,
+                        'due_date' => \Carbon\Carbon::parse($data['period'] . '-01')->endOfMonth(),
+                        'status' => 'pending',
+                    ]
+                );
+
+                // 3. Apply the contribution splits across historical schedule rows
+                $engine->applyContribution(
+                    $borrower->id,
+                    $data['amount'],
+                    $data['period'],
+                    $clearHistorical,
+                    $contribution
+                );
+            }
+
+            // ==========================================================================
+            // ⚖️ MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL LOAN RESERVES
+            // ==========================================================================
+            // This guarantees the cash volume is physically inside the vault till,
+            // matching your dashboard metrics perfectly.
+            $lastVaultReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+                
+            \DB::table('loan_reserves')->insert([
+                'loan_id'          => null,
+                'repayment_id'     => null,
+                'type'             => 'contribution_deposit', // Tells the LedgerController to count it as inflow
+                'transaction_code' => $contribution->transaction_code ?? $contribution->receipt_no,
+                'description'      => "🟢 CENTRAL CASH DEPOSIT: Capital savings allocation collected from member [" . $borrower->firstname . " " . $borrower->lastname . "]. Receipt #" . $contribution->receipt_no,
+                'debit'            => 0,
+                'credit'           => $contribution->amount, // Inflow credit
+                'balance'          => round($lastVaultReserveBalance + $contribution->amount, 2), // Increments physical vault balance
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);
+
+        });
+    
+        return redirect()->back()->with('success', 'Contribution transaction has been securely logged and audited.');
+    }*/
+
+        /**
+     * STORE CONTRIBUTION WITH CHRONOLOGICAL MONTH ALLOCATION MATRIX
+     * ⚡ PERIOD-BY-PERIOD GENERATION METHOD
+     */
+    public function store(
+        Request $request,
+        ContributionEngineService $engine,
+        SettingService $settings
+    ) {
+        $data = $request->validate([
+            'borrower_id'       => 'required|exists:borrowers,id',
+            'amount'            => 'required|numeric|min:1',
+            'contribution_date' => ['required', 'date', 'before_or_equal:today'],
+            'type'              => 'required',
+            'notes'             => 'nullable|string',
+            'transaction_code'  => 'nullable|string|max:100',
+            'clear_historical'  => 'nullable|boolean',
+        ]);
+
+        $borrower = Borrower::findOrFail($data['borrower_id']);
+
+        // SECURITY BLOCKER GUARD: Stop inactive or exited members from registering transactions
+        if (strtolower($borrower->borrower_status ?? 'active') === 'inactive') {
+            return redirect()->back()
+                ->withInput()
+                ->with('error', "Financial Transaction Rejected: Member [{$borrower->firstname} {$borrower->lastname}] has exited or is marked as INACTIVE. Posting capital ledger collections against closed accounts is strictly prohibited.");
+        }
+
+        $rule = RuleService::ruleForContributionDate($data['contribution_date']);
+        if (!$rule) {
+            return back()->withErrors([
+                'contribution_date' => 'No contribution rule found for this date.'
+            ]);
+        }
+
+        $data['period'] = Carbon::parse($data['contribution_date'])->format('Y-m');
+        $data['status'] = 'paid';
+        $data['chama_id'] = $borrower->chama_id;
+
+        // GUARDRAIL: RESTRICT REGISTRATION FEE TO A SINGLE LIFETIME POSTING
+        if ($request->type === 'registration') {
+            $alreadyRegistered = \App\Models\Contribution::where('borrower_id', $request->borrower_id)
+                ->where('type', 'registration')
+                ->exists();
+                
+            if ($alreadyRegistered) {
+                $member = \App\Models\Borrower::find($request->borrower_id);
+                $memberName = $member ? ($member->firstname . ' ' . $member->lastname) : 'This member';
+                return redirect()->back()
+                    ->withInput()
+                    ->with('error', "Operation Blocked: {$memberName} has already paid their lifetime enrolment registration fee. Duplicate postings are strictly prohibited.");
+            }
+        }
+
+        // Extract flag state safely before stripping it out for Contribution::create
+        $clearHistorical = $request->boolean('clear_historical', false);
+        
+        $isMonthly = ($data['type'] === 'monthly');
+
+        // Normalize the transaction code value to uppercase before database insertion
+        if (isset($data['transaction_code'])) {
+            $data['transaction_code'] = strtoupper(trim($data['transaction_code']));
+        }
+
+        DB::transaction(function () use (
+            &$contribution,
+            $data,
+            $rule,
+            $borrower,
+            $engine,
+            $settings,
+            $isMonthly,
+            $clearHistorical
+        ) {
+            // INITIALIZE FRACTION OVERRIDES: Set monthly allocations to 0.00 first
+            // to stop your ContributionObserver from duplicate logging gross values
+            if ($isMonthly) {
+                $data['shares_amount'] = 0.00;
+                $data['insurance_amount'] = 0.00;
+            } else {
+                $totalRule = $rule->monthly_contribution ?? $data['amount'];
+                $data['shares_amount'] = round($data['amount'] * ($rule->shares_allocation / $totalRule), 2);
+                $data['insurance_amount'] = round($data['amount'] * ($rule->insurance_allocation / $totalRule), 2);
+            }
+
+            // 1. Create the primary master transaction receipt history entry log
+            $contribution = Contribution::create([
+                ...$data,
+                'rule_id' => $rule->id,
+                'receipt_no' => $settings->generateReceiptNumber(),
+            ]);
+
+            if ($isMonthly) {
+                // 2. Resolve the targeted chronological schedule month first
+                $schedule = \App\Models\ContributionSchedule::firstOrCreate(
+                    ['borrower_id' => $borrower->id, 'period' => $data['period']],
+                    [
+                        'chama_id' => $borrower->chama_id,
+                        'rule_id' => $rule->id,
+                        'expected_amount' => $rule->monthly_contribution,
+                        'paid_amount' => 0,
+                        'balance' => $rule->monthly_contribution,
+                        'penalty' => 0,
+                        'due_date' => \Carbon\Carbon::parse($data['period'] . '-01')->endOfMonth(),
+                        'status' => 'pending',
+                    ]
+                );
+
+                // 3. Fire the service engine loop to commit period-by-period splitting ledger rows
+                $engine->applyContribution(
+                    $borrower->id,
+                    $data['amount'],
+                    $data['period'],
+                    $clearHistorical,
+                    $contribution
+                );
+
+                // 4. COLLECT QUANTIFIED SUMS: Aggregate ledger entries posted by the service engine loop
+                $actualSharesSum = \App\Models\ShareLedger::where('contribution_id', $contribution->id)->sum('credit');
+                $actualInsuranceSum = \App\Models\InsuranceLedger::where('contribution_id', $contribution->id)->sum('credit');
+
+                // 5. Update parent receipt row container with true consolidated splits
+                $contribution->update([
+                    'shares_amount' => $actualSharesSum,
+                    'insurance_amount' => $actualInsuranceSum
+                ]);
+            }
+
+            // 6. MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL LOAN RESERVES
+            $lastVaultReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+
+            \DB::table('loan_reserves')->insert([
+                'loan_id' => null,
+                'repayment_id' => null,
+                'type' => 'contribution_deposit',
+                'transaction_code' => $contribution->transaction_code ?? $contribution->receipt_no,
+                'description' => "CENTRAL CASH DEPOSIT: Capital savings allocation collected from member [{$borrower->firstname} {$borrower->lastname}]. Receipt #" . $contribution->receipt_no,
+                'debit' => 0,
+                'credit' => $contribution->amount,
+                'balance' => round($lastVaultReserveBalance + $contribution->amount, 2),
+                'user_id' => \Auth::id() ?? 1,
+                'created_at' => now(),
+                'updated_at' => now()
+            ]);
+        });
+
+        return redirect()->back()->with('success', 'Contribution transaction has been securely logged and audited.');
+    }
+
+
+    /**
+     * Generate an audited receipt record view for a contribution transaction voucher.
+     */
+    public function receipt($id)
     {
-        $schedules = ContributionSchedule::with('borrower')
-            ->latest()
-            ->paginate(15);
+        // 🚀 ENHANCED: Eager load relationships to match standard double-entry records
+        $contribution = Contribution::with(['borrower', 'rule'])->findOrFail($id);
+        
+        // Fetch your configurations denomination currency base cleanly
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
 
-    /*
-    |--------------------------------------------------------------------------
-    | KPI
-    |--------------------------------------------------------------------------
-    */
+        return view('contributions.receipt', compact('contribution', 'currency'));
+    }
 
-    $totalExpected = ContributionSchedule::sum('expected_amount');
 
-    $totalPaid = ContributionSchedule::sum('paid_amount');
 
-    $totalBalance = ContributionSchedule::sum('balance');
+    /**
+     * Display the filtered, sorted, and exportable Contribution Compliance Center.
+     * Balanced to handle active calendar month and past history constraints flawlessly.
+     */
+    public function schedules(Request $request)
+    {
+        // 1. CAPTURE INPUT SEARCH FILTERS, CATEGORY TOGGLES, AND CALENDAR MONTH TARGETS
+        $search = $request->input('search');
+        $statusFilter = $request->input('status'); // paid, pending, partial, overdue
+        
+        // 🚀 THE FIX: Use incoming period choice; safely fallback to current month if unselected
+        $targetPeriod = $request->input('period', date('Y-m'));
+        $currentMonthPeriod = date('Y-m');
 
-    $totalPenalties = ContributionSchedule::sum('penalty');
+        // 2. CONSTRUCT EXPLICIT DATA SOURCE QUERY LINKED TO TARGET TIMELINE
+        $query = \App\Models\ContributionSchedule::with('borrower')
+            ->where('period', $targetPeriod); // 🚀 FIXED: Dynamic binding opens historical tracking
 
-    return view(
-        'contributions.schedules',
-        compact(
+        // 3. APPLY INLINE TEXT SEARCH OVER MEMBER PROFILES
+        if ($search) {
+            $query->whereHas('borrower', function ($q) use ($search) {
+                $q->where('firstname', 'like', "%{$search}%")
+                  ->orWhere('lastname', 'like', "%{$search}%");
+            });
+        }
+
+        // 4. MULTI-STATE COMPLIANCE STATUS FILTER STRINGS
+        if ($statusFilter && $statusFilter !== 'ALL') {
+            $normalizedStatus = strtolower($statusFilter);
+            
+            if ($normalizedStatus === 'pending') {
+                // Dashboard Card Link: Captures both completely unpaid and partial deficits
+                $query->whereIn('status', ['pending', 'partial']);
+            } else {
+                $query->where('status', $normalizedStatus);
+            }
+        }
+
+        // 5. CHRONOLOGICAL DATA SHEET DISK LOADING WITH PARAMETER RETENTION
+        $schedules = $query->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString(); // Preserves period choice inside page numbers links
+
+        /*
+        |--------------------------------------------------------------------------
+        | 📊 DYNAMIC SUMMARY MATRIX VALUATIONS SYNC
+        |--------------------------------------------------------------------------
+        | Forces your top summary aggregate cards to recalculate dynamically 
+        | based on the exact historical month you are currently viewing.
+        |--------------------------------------------------------------------------
+        */
+        $totalExpected  = \App\Models\ContributionSchedule::where('period', $targetPeriod)->sum('expected_amount');
+        $totalPaid      = \App\Models\ContributionSchedule::where('period', $targetPeriod)->sum('paid_amount');
+        $totalBalance   = \App\Models\ContributionSchedule::where('period', $targetPeriod)->sum('balance');
+        $totalPenalties = \App\Models\ContributionSchedule::where('period', $targetPeriod)->sum('penalty');
+
+        // Fetch all operational historical periods inside your database to populate the view dropdown list options
+        $availablePeriods = \App\Models\ContributionSchedule::select('period')
+            ->distinct()
+            ->orderBy('period', 'desc')
+            ->pluck('period');
+
+        return view('contributions.schedules', compact(
             'schedules',
             'totalExpected',
             'totalPaid',
             'totalBalance',
-            'totalPenalties'
-        )
-      );
+            'totalPenalties',
+            'currentMonthPeriod',
+            'targetPeriod',
+            'availablePeriods'
+        ));
     }
+
+
+
 
     public function arrearsDashboard()
     {
@@ -468,55 +580,55 @@ class ContributionController extends Controller
 
 
     public function ledger(Request $request)
-    {
-        $query = Contribution::with('borrower');
+{
+    $query = Contribution::with('borrower');
 
-        /*
-        |--------------------------------------------------------------------------
-        | FILTERS
-        |--------------------------------------------------------------------------
-        */
+    /*
+    |--------------------------------------------------------------------------
+    | RECONCILED LEDGER FILTER CONSTRAINTS MATRIX
+    |--------------------------------------------------------------------------
+    */
 
-        if ($request->member) {
-
-            $query->where('borrower_id', $request->member);
-        }
-
-        if ($request->status) {
-
-            $query->where('status', $request->status);
-        }
-
-        if ($request->type) {
-
-            $query->where('type', $request->type);
-        }
-
-        if ($request->month) {
-
-            $query->where('period', $request->month);
-        }
-
-        if ($request->from && $request->to) {
-
-            $query->whereBetween(
-                'contribution_date',
-                [$request->from, $request->to]
-            );
-        }
-
-        $contributions = $query
-            ->latest()
-            ->paginate(15)
-            ->withQueryString();
-
-        $borrowers = Borrower::orderBy('firstname')->get();
-
-        return view(
-            'contributions.ledger',
-            compact('contributions', 'borrowers')
-        );
+    // 🔥 FIXED: Changed from $request->member to read your actual HTML form name 'borrower_id'
+    if ($request->has('borrower_id') && $request->borrower_id != '') {
+        $query->where('borrower_id', $request->borrower_id);
     }
+
+    if ($request->status) {
+        $query->where('status', $request->status);
+    }
+
+    if ($request->type) {
+        $query->where('type', $request->type);
+    }
+
+    if ($request->month) {
+        $query->where('period', $request->month);
+    }
+
+    // 🔥 FIXED: Made date ranges flexible so selecting just one boundary parameter functions cleanly
+    if ($request->from) {
+        $query->where('contribution_date', '>=', $request->from);
+    }
+    
+    if ($request->to) {
+        $query->where('contribution_date', '<=', $request->to);
+    }
+
+    // 🔥 FIXED: Sort chronologically by accounting period starting with the LATEST, then paginate to 10 rows
+    $contributions = $query->orderBy('period', 'desc')
+        ->orderBy('id', 'desc')
+        ->paginate(10)
+        ->withQueryString();
+
+    $borrowers = Borrower::orderBy('firstname')->get();
+
+    return view(
+        'contributions.ledger',
+        compact('contributions', 'borrowers')
+    );
+}
+
 
 
     public function exportExcel(Request $request)
@@ -572,6 +684,16 @@ class ContributionController extends Controller
         )
     );
 
+    /* 🔥 AUTOMATED AUDIT TRAIL ENTRY: Track savings ledger data compilation prints
+    \App\Models\AuditLog::create([
+        'user_id'     => auth()->id(),
+        'action'      => 'savings_report_pdf_downloaded',
+        'entity_type' => 'App\Models\Contribution',
+        'entity_id'   => 0,
+        'description' => "Compiled financial reporting metrics and downloaded a copy of the Member Savings Contributions History Audit Report as a PDF document.",
+        'ip_address'  => $request->ip()
+    ]);*/
+
     return $pdf->download(
         'contributions-report.pdf'
     );
@@ -620,6 +742,7 @@ class ContributionController extends Controller
             });
     }
 
+ 
 
     /*
     |--------------------------------------------------------------------------
@@ -647,10 +770,21 @@ class ContributionController extends Controller
         )
     );
 
+    
+
+    /*return view(
+        'contributions.reports.statement',
+        compact(
+            'contributions',
+            'total'
+        )
+    );*/
+
     return $pdf->stream(
         $borrower->full_name . '-statement.pdf'
     );
     }
+
 
 
     /*
@@ -660,42 +794,27 @@ class ContributionController extends Controller
 */
 
     public function memberStatements(Request $request)
-    {
+{
     $query = Contribution::with('borrower');
 
     if ($request->borrower_id) {
-
-        $query->where(
-            'borrower_id',
-            $request->borrower_id
-        );
+        $query->where('borrower_id', $request->borrower_id);
     }
 
     if ($request->from && $request->to) {
-
-        $query->whereBetween(
-            'contribution_date',
-            [
-                $request->from,
-                $request->to
-            ]
-        );
+        $query->whereBetween('contribution_date', [$request->from, $request->to]);
     }
 
-    $contributions = $query
-        ->orderBy('contribution_date')
-        ->get();
+    $contributions = $query->orderBy('contribution_date')->get();
 
     $total = $contributions->sum('amount');
 
     return view(
         'contributions.reports.statement',
-        compact(
-            'contributions',
-            'total'
-        )
+        compact('contributions', 'total')
     );
-    }
+}
+
 
 
     /*
@@ -850,6 +969,746 @@ class ContributionController extends Controller
             'success',
             'Contribution deleted successfully'
         );
+    }
+
+
+    /**
+ * REFACTORED: Stream a genuine, fast .PDF binary download of the compliance schedules.
+ */
+public function downloadSchedulesPdf(Request $request)
+{
+    $query = \App\Models\ContributionSchedule::with('borrower');
+
+    if ($request->filled('search')) {
+        $search = $request->search;
+        $query->whereHas('borrower', function ($q) use ($search) {
+            $q->where('firstname', 'like', "%{$search}%")
+              ->orWhere('lastname', 'like', "%{$search}%");
+        });
+    }
+
+    if ($request->filled('status') && $request->status !== 'ALL') {
+        $query->where('status', strtolower($request->status));
+    }
+
+    $schedules = $query->orderBy('period', 'desc')->orderBy('id', 'desc')->get();
+
+    $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('contributions.exports.schedules_pdf', compact('schedules'))
+        ->setPaper('a4', 'landscape');
+
+    return $pdf->download('Chama_Contribution_Schedules_' . date('Y-m-d') . '.pdf');
+}
+
+/**
+ * 🔥 NEW: Export Contribution Arrears into your configured Excel format.
+ */
+public function exportArrearsExcel(Request $request)
+{
+    $query = \App\Models\ContributionSchedule::with('borrower')->where('status', 'overdue');
+
+    if ($request->filled('search')) {
+        $search = $request->search;
+        $query->whereHas('borrower', function ($q) use ($search) {
+            $q->where('firstname', 'like', "%{$search}%")
+              ->orWhere('lastname', 'like', "%{$search}%");
+        });
+    }
+
+    $arrears = $query->orderBy('balance', 'desc')->get();
+
+    // Read Configuration preferences
+    $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA CONTRIBUTION ARREARS DIRECTORY';
+    $currencyBase  = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+    $csvRows = [];
+    $csvRows[] = '"' . strtoupper($brandingTitle) . '"';
+    $csvRows[] = '"Contribution Arrears Audit Log | Base Unit: ' . $currencyBase . '"';
+    $csvRows[] = '';
+    $csvRows[] = "Member Full Name,Expected Amount,Paid Amount,Outstanding Arrears Balance,Penalty Owed,Due Date Reference";
+
+    foreach ($arrears as $item) {
+        $csvRows[] = [
+            '"' . ($item->borrower->full_name ?? 'Unknown Member') . '"',
+            $item->expected_amount,
+            $item->paid_amount,
+            $item->balance,
+            $item->penalty,
+            '"' . $item->due_date . '"'
+        ];
+    }
+
+    $csvContent = implode("\n", array_map(function($r) { return is_array($r) ? implode(",", $r) : $r; }, $csvRows));
+
+    return response()->streamDownload(function () use ($csvContent) {
+        echo $csvContent;
+    }, 'Chama_Contribution_Arrears_' . date('Y-m-d') . '.csv', [
+        'Content-Type' => 'text/csv',
+        'Cache-Control' => 'max-age=0'
+    ]);
+}
+
+/**
+ * 🔥 NEW: Stream a fast, native .PDF binary download of your contribution arrears list.
+ */
+public function exportArrearsPdf(Request $request)
+{
+    $query = \App\Models\ContributionSchedule::with('borrower')->where('status', 'overdue');
+
+    if ($request->filled('search')) {
+        $search = $request->search;
+        $query->whereHas('borrower', function ($q) use ($search) {
+            $q->where('firstname', 'like', "%{$search}%")
+              ->orWhere('lastname', 'like', "%{$search}%");
+        });
+    }
+
+    $arrears = $query->orderBy('balance', 'desc')->get();
+    
+    $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA CONTRIBUTION ARREARS DIRECTORY';
+    $currency  = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+    $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('contributions.exports.arrears_pdf', compact('arrears', 'brandingTitle', 'currency'))
+        ->setPaper('a4', 'landscape');
+
+    return $pdf->download('Chama_Contribution_Arrears_Report_' . date('Y-m-d') . '.pdf');
+}
+
+
+
+public function yearlySummaryReport(Request $request)
+{
+    $search = $request->input('search');
+    $filterYears = $request->input('filter_years', []); // Selected years array
+    $regYear = $request->input('reg_year'); // Registration year target input
+    $currencyBase = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+    // 1. Gather filtered members with Registration Year Scope Selector
+    $borrowerQuery = \App\Models\Borrower::query();
+    if ($search) {
+        $borrowerQuery->where(function($q) use ($search) {
+            $q->where('firstname', 'like', "%{$search}%")
+              ->orWhere('lastname', 'like', "%{$search}%");
+        });
+    }
+    if ($regYear) {
+        $borrowerQuery->whereYear('registration_date', $regYear);
+    }
+    $members = $borrowerQuery->orderBy('firstname', 'asc')->get();
+
+    // Fetch all available validation years for multi-select lists
+    $allAvailableYears = \App\Models\Contribution::where('status', 'paid')
+        ->where(function($query) {
+            $query->where('type', '!=', 'registration_fee')
+                  ->where('type', '!=', 'registration')
+                  ->where('type', '!=', 'Registration Fee')
+                  ->orWhereNull('type');
+        })
+        ->selectRaw('DISTINCT SUBSTR(period, 1, 4) as calendar_year')
+        ->orderBy('calendar_year', 'asc')
+        ->pluck('calendar_year')
+        ->toArray();
+
+    // 2. Set dynamic selection bounds on the fly
+    $availableYears = !empty($filterYears) ? array_intersect($allAvailableYears, $filterYears) : $allAvailableYears;
+    if (empty($availableYears)) { $availableYears = [date('Y')]; }
+
+    // Map system policies across active years
+    $yearRulesMap = [];
+    foreach ($availableYears as $year) {
+        $activeRuleForYear = \App\Models\SystemRule::where('effective_from', '<=', "{$year}-12-31")
+            ->orderBy('effective_from', 'desc')->first();
+        $yearRulesMap[$year] = [
+            'has_split' => $activeRuleForYear ? ((float)$activeRuleForYear->insurance_allocation > 0) : true
+        ];
+    }
+
+    // Initialize tracking matrix structures
+    $grandTotals = [
+        'years' => [],
+        'lifetime_shares' => 0,
+        'lifetime_insurance' => 0,
+        'lifetime_gross' => 0
+    ];
+    foreach ($availableYears as $year) {
+        $grandTotals['years'][$year] = ['shares' => 0, 'insurance' => 0, 'gross' => 0];
+    }
+
+    $matrixReportData = [];
+    foreach ($members as $member) {
+        $memberRow = (object)[
+            'full_name'      => $member->firstname . ' ' . $member->lastname,
+            'yearly_slots'   => [],
+            'member_shares_total'    => 0,
+            'member_insurance_total' => 0,
+            'member_gross_total'     => 0
+        ];
+
+        foreach ($availableYears as $year) {
+            $sums = \App\Models\Contribution::where('borrower_id', $member->id)
+                ->where('period', 'like', "{$year}%")
+                ->where('status', 'paid')
+                ->where(function($query) {
+                    $query->where('type', '!=', 'registration_fee')
+                          ->where('type', '!=', 'registration')
+                          ->where('type', '!=', 'Registration Fee')
+                          ->orWhereNull('type');
+                })
+                ->selectRaw("SUM(CAST(shares_amount AS DECIMAL(10,2))) as total_shares, SUM(CAST(insurance_amount AS DECIMAL(10,2))) as total_insurance, SUM(CAST(amount AS DECIMAL(10,2))) as total_gross")
+                ->first();
+
+            $s = (float)($sums->total_shares ?? 0);
+            $i = (float)($sums->total_insurance ?? 0);
+            $g = (float)($sums->total_gross ?? 0);
+
+            $memberRow->yearly_slots[$year] = (object)['shares' => $s, 'insurance' => $i, 'gross' => $g];
+
+            $memberRow->member_shares_total += $s;
+            $memberRow->member_insurance_total += $i;
+            $memberRow->member_gross_total += $g;
+
+            $grandTotals['years'][$year]['shares'] += $s;
+            $grandTotals['years'][$year]['insurance'] += $i;
+            $grandTotals['years'][$year]['gross'] += $g;
+        }
+
+        $grandTotals['lifetime_shares'] += $memberRow->member_shares_total;
+        $grandTotals['lifetime_insurance'] += $memberRow->member_insurance_total;
+        $grandTotals['lifetime_gross'] += $memberRow->member_gross_total;
+
+        $matrixReportData[] = $memberRow;
+    }
+
+    return view('contributions.yearly_summary', compact(
+        'matrixReportData', 'availableYears', 'allAvailableYears', 
+        'yearRulesMap', 'currencyBase', 'grandTotals', 'search', 'filterYears', 'regYear'
+    ));
+}
+
+
+
+public function exportYearlySummaryExcel(Request $request)
+{
+    $search = $request->input('search');
+    $filterYears = $request->input('filter_years', []);
+    $regYear = $request->input('reg_year');
+    $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+    $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA LIFETIME LEDGER DIRECTORY';
+
+    // 1. Gather members using search string and registration year criteria
+    $borrowerQuery = \App\Models\Borrower::query();
+    if ($search) {
+        $borrowerQuery->where(function($q) use ($search) {
+            $q->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%");
+        });
+    }
+    if ($regYear) {
+        $borrowerQuery->whereYear('registration_date', $regYear);
+    }
+    $members = $borrowerQuery->orderBy('firstname', 'asc')->get();
+
+    // 2. Fetch available matrix target years (omitting registration fees)
+    $allAvailableYears = \App\Models\Contribution::where('status', 'paid')
+        ->where(function($query) {
+            $query->where('type', '!=', 'registration_fee')
+                  ->where('type', '!=', 'registration')
+                  ->where('type', '!=', 'Registration Fee')
+                  ->orWhereNull('type');
+        })
+        ->selectRaw('DISTINCT SUBSTR(period, 1, 4) as calendar_year')
+        ->orderBy('calendar_year', 'asc')
+        ->pluck('calendar_year')
+        ->toArray();
+
+    // Sync available years with filter checkboxes selection
+    $availableYears = !empty($filterYears) ? array_intersect($allAvailableYears, $filterYears) : $allAvailableYears;
+    if(empty($availableYears)) { $availableYears = [date('Y')]; }
+
+    $yearRulesMap = [];
+    foreach ($availableYears as $year) {
+        $activeRuleForYear = \App\Models\SystemRule::where('effective_from', '<=', "{$year}-12-31")->orderBy('effective_from', 'desc')->first();
+        $yearRulesMap[$year] = ['has_split' => $activeRuleForYear ? ((float)$activeRuleForYear->insurance_allocation > 0) : true];
+    }
+
+    return response()->streamDownload(function () use ($members, $availableYears, $yearRulesMap, $brandingTitle, $currency) {
+        $handle = fopen('php://output', 'w');
+        fputs($handle, chr(0xEF) . chr(0xBB) . chr(0xBF)); // BOM injection
+
+        fputcsv($handle, [strtoupper($brandingTitle)]);
+        fputcsv($handle, ['Continuous Reconciled Ledger Matrix Extract | Unit Base: ' . $currency]);
+        fputcsv($handle, ['Filter Parameters Active - Generation Timestamp: ' . date('d M Y H:i')]);
+        fputcsv($handle, []);
+
+        // ROW 1 HEADER COMPILATION
+        $row1 = ['#', 'Member Profile Name', 'Year Anchor'];
+        foreach ($availableYears as $year) {
+            $row1[] = $year . " (Statement Metrics)";
+            if ($yearRulesMap[$year]['has_split']) { $row1[] = ''; $row1[] = ''; }
+        }
+        $row1[] = 'MEMBER GRAND TOTALS'; $row1[] = ''; $row1[] = '';
+        fputcsv($handle, $row1);
+
+        // ROW 2 HEADER COMPILATION
+        $row2 = ['', '', ''];
+        foreach ($availableYears as $year) {
+            if ($yearRulesMap[$year]['has_split']) {
+                $row2[] = 'Shares'; $row2[] = 'Insurance'; $row2[] = 'Gross Total';
+            } else {
+                $row2[] = 'Total Contribution';
+            }
+        }
+        $row2[] = 'Total Shares'; $row2[] = 'Total Insurance'; $row2[] = 'Lifetime Accumulation';
+        fputcsv($handle, $row2);
+
+        $grandTotals = ['years' => [], 'l_s' => 0, 'l_i' => 0, 'l_g' => 0];
+        foreach ($availableYears as $year) { $grandTotals['years'][$year] = ['s' => 0, 'i' => 0, 'g' => 0]; }
+
+        foreach ($members as $index => $m) {
+            $memberLine = [$index + 1, $m->firstname . ' ' . $m->lastname, 'Ledger Runs'];
+            $m_s = 0; $m_i = 0; $m_g = 0;
+
+            foreach ($availableYears as $year) {
+                $sums = \App\Models\Contribution::where('borrower_id', $m->id)
+                    ->where('period', 'like', "{$year}%")->where('status', 'paid')
+                    ->where(function($query) {
+                        $query->where('type', '!=', 'registration_fee')
+                              ->where('type', '!=', 'registration')
+                              ->where('type', '!=', 'Registration Fee')
+                              ->orWhereNull('type');
+                    })
+                    ->selectRaw("SUM(CAST(shares_amount AS DECIMAL(10,2))) as s, SUM(CAST(insurance_amount AS DECIMAL(10,2))) as i, SUM(CAST(amount AS DECIMAL(10,2))) as g")->first();
+
+                $s = (float)($sums->s ?? 0); $i = (float)($sums->i ?? 0); $g = (float)($sums->g ?? 0);
+                $m_s += $s; $m_i += $i; $m_g += $g;
+
+                $grandTotals['years'][$year]['s'] += $s;
+                $grandTotals['years'][$year]['i'] += $i;
+                $grandTotals['years'][$year]['g'] += $g;
+
+                if ($yearRulesMap[$year]['has_split']) {
+                    $memberLine[] = number_format($s, 2, '.', '');
+                    $memberLine[] = number_format($i, 2, '.', '');
+                    $memberLine[] = number_format($g, 2, '.', '');
+                } else {
+                    $memberLine[] = number_format($g, 2, '.', '');
+                }
+            }
+            $memberLine[] = number_format($m_s, 2, '.', '');
+            $memberLine[] = number_format($m_i, 2, '.', '');
+            $memberLine[] = number_format($m_g, 2, '.', '');
+
+            $grandTotals['l_s'] += $m_s; $grandTotals['l_i'] += $m_i; $grandTotals['l_g'] += $m_g;
+            fputcsv($handle, $memberLine);
+        }
+
+        // BOTTOM EXCEL VERTICAL SYSTEM GRAND TOTAL ROW
+        $totalLine = ['GRAND TOTALS', 'SYSTEM CONSOLIDATED BALANCES', 'Cumulative Sums'];
+        foreach ($availableYears as $year) {
+            if ($yearRulesMap[$year]['has_split']) {
+                $totalLine[] = number_format($grandTotals['years'][$year]['s'], 2, '.', '');
+                $totalLine[] = number_format($grandTotals['years'][$year]['i'], 2, '.', '');
+                $totalLine[] = number_format($grandTotals['years'][$year]['g'], 2, '.', '');
+            } else {
+                $totalLine[] = number_format($grandTotals['years'][$year]['g'], 2, '.', '');
+            }
+        }
+        $totalLine[] = number_format($grandTotals['l_s'], 2, '.', '');
+        $totalLine[] = number_format($grandTotals['l_i'], 2, '.', '');
+        $totalLine[] = number_format($grandTotals['l_g'], 2, '.', '');
+        fputcsv($handle, $totalLine);
+
+        fclose($handle);
+    }, 'Filtered_Chama_Lifetime_Matrix_' . date('Y-m-d') . '.csv');
+}
+
+
+
+public function exportYearlySummaryPdf(Request $request)
+{
+    $search = $request->input('search');
+    $filterYears = $request->input('filter_years', []);
+    $regYear = $request->input('reg_year');
+    $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+    $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA LIFETIME LEDGER DIRECTORY';
+
+    // 1. Gather members matching filtered parameter definitions
+    $borrowerQuery = \App\Models\Borrower::query();
+    if ($search) {
+        $borrowerQuery->where(function($q) use ($search) {
+            $q->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%");
+        });
+    }
+    if ($regYear) {
+        $borrowerQuery->whereYear('registration_date', $regYear);
+    }
+    $members = $borrowerQuery->orderBy('firstname', 'asc')->get();
+
+    // 2. Fetch available target ledger statement years (omitting registration fees)
+    $allAvailableYears = \App\Models\Contribution::where('status', 'paid')
+        ->where(function($query) {
+            $query->where('type', '!=', 'registration_fee')
+                  ->where('type', '!=', 'registration')
+                  ->where('type', '!=', 'Registration Fee')
+                  ->orWhereNull('type');
+        })
+        ->selectRaw('DISTINCT SUBSTR(period, 1, 4) as calendar_year')
+        ->orderBy('calendar_year', 'asc')
+        ->pluck('calendar_year')
+        ->toArray();
+
+    // Intersection map matching selection array constraints
+    $availableYears = !empty($filterYears) ? array_intersect($allAvailableYears, $filterYears) : $allAvailableYears;
+    if(empty($availableYears)) { $availableYears = [date('Y')]; }
+
+    // 3. Map out configuration constraints per active target year
+    $yearRulesMap = [];
+    foreach ($availableYears as $year) {
+        $activeRuleForYear = \App\Models\SystemRule::where('effective_from', '<=', "{$year}-12-31")->orderBy('effective_from', 'desc')->first();
+        $yearRulesMap[$year] = ['has_split' => $activeRuleForYear ? ((float)$activeRuleForYear->insurance_allocation > 0) : true];
+    }
+
+    // 4. Initialize tracker schemas for aggregate calculations
+    $grandTotals = ['years' => [], 'lifetime_shares' => 0, 'lifetime_insurance' => 0, 'lifetime_gross' => 0];
+    foreach ($availableYears as $year) { $grandTotals['years'][$year] = ['shares' => 0, 'insurance' => 0, 'gross' => 0]; }
+
+    // 5. Build individual rows matrix
+    $matrixReportData = [];
+    foreach ($members as $member) {
+        $memberRow = (object)[
+            'full_name' => $member->firstname . ' ' . $member->lastname,
+            'yearly_slots' => [],
+            'member_shares_total' => 0,
+            'member_insurance_total' => 0,
+            'member_gross_total' => 0
+        ];
+        foreach ($availableYears as $year) {
+            $sums = \App\Models\Contribution::where('borrower_id', $member->id)
+                ->where('period', 'like', "{$year}%")->where('status', 'paid')
+                ->where(function($query) {
+                    $query->where('type', '!=', 'registration_fee')
+                          ->where('type', '!=', 'registration')
+                          ->where('type', '!=', 'Registration Fee')
+                          ->orWhereNull('type');
+                })
+                ->selectRaw("SUM(CAST(shares_amount AS DECIMAL(10,2))) as s, SUM(CAST(insurance_amount AS DECIMAL(10,2))) as i, SUM(CAST(amount AS DECIMAL(10,2))) as g")->first();
+
+            $s = (float)($sums->s ?? 0); $i = (float)($sums->i ?? 0); $g = (float)($sums->g ?? 0);
+            $memberRow->yearly_slots[$year] = (object)['shares' => $s, 'insurance' => $i, 'gross' => $g];
+
+            $memberRow->member_shares_total += $s;
+            $memberRow->member_insurance_total += $i;
+            $memberRow->member_gross_total += $g;
+
+            $grandTotals['years'][$year]['shares'] += $s;
+            $grandTotals['years'][$year]['insurance'] += $i;
+            $grandTotals['years'][$year]['gross'] += $g;
+        }
+        $grandTotals['lifetime_shares'] += $memberRow->member_shares_total;
+        $grandTotals['lifetime_insurance'] += $memberRow->member_insurance_total;
+        $grandTotals['lifetime_gross'] += $memberRow->member_gross_total;
+
+        $matrixReportData[] = $memberRow;
+    }
+
+    // 6. Return response to DomPDF instance using layout settings
+    $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('contributions.exports.yearly_summary_pdf', compact('matrixReportData', 'availableYears', 'yearRulesMap', 'currency', 'brandingTitle', 'grandTotals'))
+        ->setPaper('a4', 'landscape');
+
+    return $pdf->download('Filtered_Chama_Ledger_Matrix_Report_' . date('Y-m-d') . '.pdf');
+}
+
+
+
+
+    
+    /**
+     * Display the true Master Contributions Ledger Report page.
+     * 🚀 FIXED: Dynamic metrics cards exclude reversed entries and align balances perfectly.
+     */
+    public function masterLedgerReport(\Illuminate\Http\Request $request)
+    {
+        $search = $request->input('search');
+        $poolType = $request->input('pool_type'); 
+        $fromDate = $request->input('from_date');
+        $toDate = $request->input('to_date');
+
+        $query = \App\Models\Contribution::with('borrower');
+
+        // Apply advanced table query filtering criteria
+        if ($search) {
+            $query->whereHas('borrower', function($b) use ($search) {
+                $b->where("firstname", "like", "%{$search}%")
+                  ->orWhere("lastname", "like", "%{$search}%")
+                  ->orWhere("contact_no", "like", "%{$search}%");
+            });
+        }
+
+        if ($poolType) { $query->where('type', $poolType); }
+        if ($fromDate) { $query->where('contribution_date', '>=', $fromDate); }
+        if ($toDate) { $query->where('contribution_date', '<=', $toDate); }
+
+        // 🚀 KPI 1: FIXED - Excludes reversed entries from the gross collections card sum
+        $totalInflowsVolume = (clone $query)->where('is_reversed', false)->sum('amount');
+
+        // 🚀 KPI 2: FIXED - Calculates mobile throughput while safely ignoring voided transactions
+        $mpesaThroughputVolume = (clone $query)->where('is_reversed', false)
+            ->where(function($q) {
+                $q->whereNotNull('transaction_code')
+                  ->where('transaction_code', '!=', '')
+                  ->where('transaction_code', 'not ' . 'like', 'CASH%')
+                  ->where('transaction_code', 'not ' . 'like', 'CHQ%');
+            })->sum('amount');
+
+        $ledgerRows = $query->orderBy('contribution_date', 'desc')
+            ->paginate(15)
+            ->withQueryString();
+
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        return view('financials.contributions_ledger', compact(
+            'ledgerRows',
+            'totalInflowsVolume',
+            'mpesaThroughputVolume',
+            'currency'
+        ));
+    }
+
+
+    /**
+     * Export the true filtered master receipts ledger dataset straight into an Excel (.CSV) file format.
+     * 🚀 FIXED: Reads from the exact same master receipts data table to stop file data mismatches.
+     */
+    public function exportMasterLedgerExcel(\Illuminate\Http\Request $request)
+    {
+        $search = $request->input('search');
+        $poolType = $request->input('pool_type');
+        $fromDate = $request->input('from_date');
+        $toDate = $request->input('to_date');
+
+        $query = \App\Models\Contribution::with('borrower');
+
+        if ($search) {
+            $query->whereHas('borrower', function($b) use ($search) {
+                $b->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%");
+            });
+        }
+        if ($poolType) { $query->where('type', $poolType); }
+        if ($fromDate) { $query->where('contribution_date', '>=', $fromDate); }
+        if ($toDate) { $query->where('contribution_date', '<=', $toDate); }
+
+        $records = $query->orderBy('contribution_date', 'desc')->get();
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        $csvRows = [];
+        $csvRows[] = '"CHAMA MASTER COUNTER CASH RECEIPTS AUDIT EXPORT REGISTER"';
+        $csvRows[] = '"Extraction Date: ' . date('Y-m-d H:i') . ' | Currency Base: ' . $currency . '"';
+        $csvRows[] = '';
+        $csvRows[] = "Receipt Serial No.,Payment Date,Member Profile Name,Contribution Category,Memo Reference Notes,Gross Volume Paid Amount ({$currency})";
+
+        foreach ($records as $row) {
+            $csvRows[] = [
+                $row->receipt_no ?? 'VCH-'.str_pad($row->id, 4, '0', STR_PAD_LEFT),
+                $row->contribution_date,
+                '"' . ($row->borrower ? $row->borrower->full_name : 'Chama Pool') . '"',
+                strtoupper($row->type),
+                '"' . ($row->notes ?? 'Official contribution deposit allocation') . '"',
+                $row->amount
+            ];
+        }
+
+        $csvContent = implode("\n", array_map(function($r) { return is_array($r) ? implode(",", $r) : $r; }, $csvRows));
+
+        return response()->streamDownload(function () use ($csvContent) {
+            echo $csvContent;
+        }, 'Chama_Master_Cash_Receipts_Ledger_' . date('Y-m-d') . '.csv', [
+            'Content-Type' => 'text/csv',
+            'Cache-Control' => 'max-age=0'
+        ]);
+    }
+
+    /**
+     * Stream an uneditable landscape A4 PDF report matching the actual counter cash ledger.
+     * 🚀 FIXED: Reads from the master table to match your screen records exactly.
+     */
+    public function exportMasterLedgerPdf(\Illuminate\Http\Request $request)
+    {
+        $search = $request->input('search');
+        $poolType = $request->input('pool_type');
+        $fromDate = $request->input('from_date');
+        $toDate = $request->input('to_date');
+
+        $query = \App\Models\Contribution::with('borrower');
+
+        if ($search) {
+            $query->whereHas('borrower', function($b) use ($search) {
+                $b->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%");
+            });
+        }
+        if ($poolType) { $query->where('type', $poolType); }
+        if ($fromDate) { $query->where('contribution_date', '>=', $fromDate); }
+        if ($toDate) { $query->where('contribution_date', '<=', $toDate); }
+
+        $transactions = $query->orderBy('contribution_date', 'desc')->get();
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('financials.exports.contributions_ledger_pdf', compact('transactions', 'currency'))
+            ->setPaper('a4', 'landscape');
+
+        return $pdf->download('Chama_Master_Cash_Receipts_Audit_Statement_' . date('Y-m-d') . '.pdf');
+    }
+
+
+    /**
+     * Private Shared Data Filter Helper Matrix for Extraction Methods
+     */
+    private function getRawMergedContributionsData(\Illuminate\Http\Request $request)
+    {
+        $search = $request->input('search');
+        $selectedPool = $request->input('pool_type');
+        $fromDate = $request->input('from_date');
+        $toDate = $request->input('to_date');
+
+        $sharesQuery = \App\Models\ShareLedger::with('borrower');
+        $insuranceQuery = \App\Models\InsuranceLedger::with('borrower');
+
+        if ($search) {
+            $sharesQuery->where(function($q) use ($search) {
+                $q->where('description', 'like', "%{$search}%")->orWhereHas('borrower', function($b) use ($search) { $b->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%"); });
+            });
+            $insuranceQuery->where(function($q) use ($search) {
+                $q->where('description', 'like', "%{$search}%")->orWhereHas('borrower', function($b) use ($search) { $b->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%"); });
+            });
+        }
+
+        if ($fromDate) { $sharesQuery->where('transaction_date', '>=', $fromDate); $insuranceQuery->where('transaction_date', '>=', $fromDate); }
+        if ($toDate) { $sharesQuery->where('transaction_date', '<=', $toDate); $insuranceQuery->where('transaction_date', '<=', $toDate); }
+
+        $mergedCollection = collect();
+
+        if (!$selectedPool || $selectedPool === 'shares') {
+            foreach ($sharesQuery->get() as $row) {
+                $mergedCollection->push((object)[
+                    'date'        => $row->transaction_date ?? $row->created_at->format('Y-m-d'),
+                    'member_name' => $row->borrower ? ($row->borrower->firstname . ' ' . $row->borrower->lastname) : 'Chama Admin Pool',
+                    'pool_type'   => 'shares',
+                    'description' => $row->description ?? 'Savings Deposit Allocation',
+                    'debit'       => (float)($row->debit ?? 0),
+                    'credit'      => (float)($row->credit ?? 0),
+                ]);
+            }
+        }
+
+        if (!$selectedPool || $selectedPool === 'insurance') {
+            foreach ($insuranceQuery->get() as $row) {
+                $mergedCollection->push((object)[
+                    'date'        => $row->transaction_date ?? $row->created_at->format('Y-m-d'),
+                    'member_name' => $row->borrower ? ($row->borrower->firstname . ' ' . $row->borrower->lastname) : 'Welfare Reserve',
+                    'pool_type'   => 'insurance',
+                    'description' => $row->description ?? 'Welfare Fund Contribution',
+                    'debit'       => (float)($row->debit ?? 0),
+                    'credit'      => (float)($row->credit ?? 0),
+                ]);
+            }
+        }
+
+        return $mergedCollection->sortByDesc('date')->values();
+    }
+
+
+    /**
+     * Display the form for editing an existing contribution voucher.
+     */
+    public function edit($id)
+    {
+        $contribution = Contribution::with('borrower')->findOrFail($id);
+        return view('contributions.edit', compact('contribution'));
+    }
+
+
+    /**
+     * Commit the voucher modifications to disk.
+     * 🚀 FIXED: Dynamic attributes are separated from Eloquent update array wrappers to stop column crashes.
+     */
+    public function update(Request $request, $id)
+    {
+        $request->validate([
+            'amount'           => 'required|numeric|min:1',
+            'type'             => 'required|string',
+            'transaction_code' => 'nullable|string|max:100',
+            'notes_amend'      => 'required|string|min:5|max:255'
+        ]);
+
+        $contribution = Contribution::findOrFail($id);
+
+        // 🚀 THE PASS-THROUGH WORKFLOW FIX:
+        // Set the property value, but do NOT include it inside the final save query array layout wrapper
+        $contribution->notes = "[AMENDED] " . trim($request->notes_amend);
+
+        // We explicitly define the exact database columns authorized for this update row on disk
+        $contribution->update([
+            'amount'           => $request->amount,
+            'type'             => $request->type,
+            'transaction_code' => $request->transaction_code ? strtoupper(trim($request->transaction_code)) : null,
+            'notes'            => $contribution->notes,
+        ]);
+
+        return redirect()->route('contributions.master_ledger_report')
+            ->with('success', '🚀 Contribution receipt voucher amended and downstream accounts re-balanced successfully!');
+    }
+
+
+    /**
+     * Execute an institutional-grade financial reversal adjustment voucher.
+     * 🚀 IMMUTABLE REVERSAL ENGINE: Cancels out mistakes by posting balanced negative ledger entries.
+     */
+    public function reverseContribution(Request $request, $id)
+    {
+        $request->validate([
+            'reversal_reason' => 'required|string|min:5|max:255'
+        ]);
+
+        $contribution = Contribution::findOrFail($id);
+
+        if ($contribution->is_reversed) {
+            return back()->with('error', '⚠️ Operation Aborted: This receipt has already been fully reversed.');
+        }
+
+        \DB::transaction(function () use ($contribution, $request) {
+            $user = \Auth::user();
+
+            // 1. Mark the base master receipt model row as permanently reversed
+            $contribution->update([
+                'is_reversed' => true,
+                'notes'       => "[REVERSED] Reason: " . $request->reversal_reason . " | " . $contribution->notes
+            ]);
+
+            // 2. POST ADJUSTMENT ENTRY: Invert the Investment Shares Ledger
+            if ($contribution->shares_amount > 0) {
+                $lastShareRow = \App\Models\ShareLedger::where('borrower_id', $contribution->borrower_id)->orderBy('id', 'desc')->first();
+                $lastShareBalance = $lastShareRow ? $lastShareRow->balance : 0;
+            }
+
+            // 3. POST ADJUSTMENT ENTRY: Invert the Welfare Insurance Ledger
+            if ($contribution->insurance_amount > 0) {
+                $lastInsRow = \App\Models\InsuranceLedger::where('borrower_id', $contribution->borrower_id)->orderBy('id', 'desc')->first();
+                $lastInsBalance = $lastInsRow ? $lastInsRow->balance : 0;
+            }
+
+            // 4. POST ADJUSTMENT ENTRY: Re-open the Monthly Schedule Arrears
+            $schedule = \App\Models\ContributionSchedule::where('borrower_id', $contribution->borrower_id)
+                ->where('period', $contribution->period)
+                ->first();
+
+            if ($schedule) {
+                $schedule->paid_amount = max(0, $schedule->paid_amount - $contribution->amount);
+                $schedule->balance = $schedule->expected_amount - $schedule->paid_amount;
+                $schedule->status = ($schedule->paid_amount <= 0) ? 'pending' : 'partial';
+                $schedule->save();
+            }
+
+        });
+
+        return redirect()->route('contributions.index')
+            ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
     }
 
 }

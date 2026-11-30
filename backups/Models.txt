@@ -1,0 +1,1992 @@
+--- START: app/Models/MemberExitSettlement.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class MemberExitSettlement extends Model
+{
+    protected $fillable = [
+        'borrower_id',
+        'exit_date',
+        'total_shares_withdrawn',
+        'total_insurance_withdrawn',
+        'outstanding_loan_offset',
+        'unpaid_penalties_offset',
+        'net_cash_refunded',
+        'transaction_code',
+        'payout_channel',
+        'exit_reason_minutes',
+        'authorized_by_user_id',
+    ];
+
+    public function borrower(): BelongsTo
+    {
+        return $this->belongsTo(Borrower::class);
+    }
+
+    public function authorizer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'authorized_by_user_id');
+    }
+}
+-e 
+--- END: app/Models/MemberExitSettlement.php ---
+
+--- START: app/Models/Setting.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Setting extends Model
+{
+    protected $fillable = [
+
+        'key',
+        'value',
+
+    ];
+}
+-e 
+--- END: app/Models/Setting.php ---
+
+--- START: app/Models/Loan.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use App\Services\LoanTimelineService;
+
+class Loan extends Model
+{
+    protected $fillable = [
+
+        /*
+        |--------------------------------------------------------------------------
+        | RELATIONSHIPS
+        |--------------------------------------------------------------------------
+        */
+
+        'borrower_id',
+
+        /*
+        |--------------------------------------------------------------------------
+        | LOAN DETAILS
+        |--------------------------------------------------------------------------
+        */
+
+        'requested_amount',
+        'approved_amount',
+
+        'amount',
+        'principal_amount',
+
+        'interest_rate',
+        'interest_amount',
+
+        'duration_months',
+
+        'loan_date',
+        'due_date',
+
+        'disbursed_at',
+        'disbursement_date',
+        'disbursed_by',
+        
+        'approved_at',
+        'approved_by',
+
+        /*
+        |--------------------------------------------------------------------------
+        | FINANCIALS
+        |--------------------------------------------------------------------------
+        */
+
+        'total_payable',
+        'monthly_installment',
+        'balance',
+
+        'total_repaid',
+        'outstanding_balance',
+
+        'penalty_amount',
+        'penalty_applied',
+
+        /*
+        |--------------------------------------------------------------------------
+        | CREDIT ENGINE
+        |--------------------------------------------------------------------------
+        */
+
+        'credit_score',
+        'system_recommendation',
+
+        /*
+        |--------------------------------------------------------------------------
+        | LIFECYCLE
+        |--------------------------------------------------------------------------
+        */
+
+        'application_status',
+        'loan_status',
+
+        'completed_at',
+    ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | RELATIONSHIPS
+    |--------------------------------------------------------------------------
+    */
+
+    public function borrower()
+    {
+        //return $this->belongsTo(Borrower::class);
+        return $this->belongsTo(Borrower::class, 'borrower_id');
+    }
+
+    public function repayments()
+    {
+        return $this->hasMany(Repayment::class);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | QUERY SCOPES
+    |--------------------------------------------------------------------------
+    */
+
+    public function scopeApplications($query)
+    {
+        return $query->whereIn('application_status', [
+
+            'pending',
+            'under_review',
+            'auto_approved',
+            'auto_rejected',
+
+        ]);
+    }
+
+    public function scopeReviewQueue($query)
+    {
+        return $query
+            ->whereIn('application_status', [
+
+                'approved',
+                'rejected',
+
+            ])
+            ->where('loan_status', 'not_disbursed');
+    }
+
+    public function scopeActiveLoans($query)
+    {
+        return $query->whereIn('loan_status', [
+
+            'active',
+            'ongoing',
+
+        ]);
+    }
+
+    public function scopeOverdueLoans($query)
+    {
+        return $query->where('loan_status', 'overdue');
+    }
+
+    public function scopeCompletedLoans($query)
+    {
+        return $query->where('loan_status', 'completed');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | TOTAL REPAID
+    |--------------------------------------------------------------------------
+    */
+
+    public function totalRepaid()
+    {
+        return $this->repayments()->sum('amount');
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | LAST REPAYMENT
+    |--------------------------------------------------------------------------
+    */
+
+    public function lastRepayment()
+    {
+        return $this->repayments()
+            ->latest('payment_date')
+            ->first();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RECONCILIATION ENGINE
+    |--------------------------------------------------------------------------
+    */
+
+    /*public function recalculateLoan()
+    {
+        $paid = $this->totalRepaid();
+
+        /*
+        |--------------------------------------------------------------------------
+        | BALANCE
+        |--------------------------------------------------------------------------
+        
+
+        $this->balance = $this->total_payable - $paid;
+
+        if ($this->balance < 0) {
+
+            $this->balance = 0;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | STATUS ENGINE
+        |--------------------------------------------------------------------------
+        
+
+        if ($this->balance <= 0) {
+
+            $this->loan_status = 'completed';
+        }
+
+        elseif ($paid > 0) {
+
+            $this->loan_status = 'ongoing';
+        }
+
+        elseif ($this->disbursement_date) {
+
+            $this->loan_status = 'active';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | OVERDUE CHECK
+        |--------------------------------------------------------------------------
+        
+
+        if (
+            $this->due_date &&
+            now()->greaterThan($this->due_date) &&
+            $this->balance > 0
+        ) {
+
+            $this->loan_status = 'overdue';
+        }
+
+        $this->save();
+    }*/
+
+
+        /******WORKING********/
+
+    /*public function recalculateLoan()
+    {
+    
+        $previousStatus = $this->getOriginal('loan_status');
+        $paid = round($this->totalRepaid(), 2);
+
+        /*
+        |--------------------------------------------------------------------------
+        | FINANCIALS
+        |--------------------------------------------------------------------------
+        *
+
+        $balance = round(
+            $this->total_payable - $paid,
+            2
+        );
+
+        if ($balance < 0) {
+            $balance = 0;
+        }
+
+        $this->balance = $balance;
+
+        $this->total_repaid = $paid;
+
+        $this->outstanding_balance = $balance;
+
+        /*
+        |--------------------------------------------------------------------------
+        | STATUS ENGINE
+        |--------------------------------------------------------------------------
+        */
+
+        /*if ($balance <= 0) {
+
+            $this->loan_status = 'completed';
+
+            if (!$this->completed_at) {
+                $this->completed_at = now();
+            }*
+        
+            $settlementTolerance = 0.50;
+
+            if ($balance <= $settlementTolerance) {
+
+            $balance = 0;
+
+                $this->balance = 0;
+
+                $this->outstanding_balance = 0;
+
+                $this->loan_status = 'completed';
+
+            if (!$this->completed_at) {
+                $this->completed_at = now();
+            }
+
+        } elseif ($paid > 0) {
+
+            $this->loan_status = 'ongoing';
+
+            $this->completed_at = null;
+
+        } elseif ($this->disbursement_date || $this->disbursed_at) {
+
+            $this->loan_status = 'active';
+
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | OVERDUE CHECK
+        |--------------------------------------------------------------------------
+        *
+
+        if (
+            $this->due_date &&
+            now()->greaterThan($this->due_date) &&
+            $balance > 0
+        ) {
+            $this->loan_status = 'overdue';
+        }
+
+        $this->save();
+
+ 
+        if (
+            $previousStatus !== 'overdue' &&
+            $this->loan_status === 'overdue'
+        )
+        {
+            LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            'Loan moved to overdue status'
+            );
+        }
+
+        if ($balance <= $settlementTolerance) {
+
+            $balance = 0;
+
+            $this->balance = 0;
+
+            $this->outstanding_balance = 0;
+
+            $this->loan_status = 'completed';
+
+        if (!$this->completed_at) {
+            $this->completed_at = now();
+        }
+      }
+
+
+      if (
+            $previousStatus !== 'completed'
+            && $this->loan_status === 'completed'
+        ) {
+
+        LoanTimelineService::record(
+
+        $this,
+
+        'loan_completed',
+
+        'Loan fully settled'
+
+        );
+    }
+
+
+    if (!$this->completed_at) {
+
+    $this->completed_at = now();
+
+    LoanTimelineService::record(
+        $this,
+        'loan_completed',
+        'Loan fully settled'
+        );
+    }
+
+
+    }
+
+
+    //Generate Schedule Automatically 
+
+    public function generateSchedule()
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | CLEAR OLD SCHEDULE
+        |--------------------------------------------------------------------------
+        *
+
+        $this->schedules()->delete();
+
+        /*
+        |--------------------------------------------------------------------------
+        | LOAN VALUES
+        |--------------------------------------------------------------------------
+        *
+
+        $balance = $this->total_payable;
+
+        $months = $this->duration_months;
+
+        $monthlyPrincipal =
+            $this->amount / $months;
+
+        $monthlyInterest =
+            $this->interest_amount / $months;
+
+        $monthlyInstallment =
+            $this->monthly_installment;
+
+        /*
+        |--------------------------------------------------------------------------
+        | BUILD SCHEDULE
+        |--------------------------------------------------------------------------
+        *
+
+        for ($i = 1; $i <= $months; $i++) {
+
+            $balance -= $monthlyInstallment;
+
+            $this->schedules()->create([
+
+                'installment_number' => $i,
+
+                'due_date' => now()->addMonths($i),
+
+                'principal_amount' => $monthlyPrincipal,
+
+                'interest_amount' => $monthlyInterest,
+
+                'installment_amount' => $monthlyInstallment,
+
+                'balance_after' => max($balance, 0),
+
+                'status' => 'pending',
+            ]);
+          }
+        } END OF WORKING */
+
+
+    //NEW MODIFIED
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | FIXED RECONCILIATION ENGINE (Safe from Infinite Loops)
+    |--------------------------------------------------------------------------
+    */
+    public function recalculateLoan()
+    {
+        $previousStatus = $this->getOriginal('loan_status');
+        $paid = round($this->totalRepaid(), 2);
+        $settlementTolerance = 0.50;
+
+        $balance = round($this->total_payable - $paid, 2);
+        if ($balance < 0) {
+            $balance = 0;
+        }
+
+        $this->balance = $balance;
+        $this->total_repaid = $paid;
+        $this->outstanding_balance = $balance;
+
+        /*
+        |--------------------------------------------------------------------------
+        | STATUS CALCULATION
+        |--------------------------------------------------------------------------
+        */
+        if ($balance <= $settlementTolerance) {
+            $this->balance = 0;
+            $this->outstanding_balance = 0;
+            $this->loan_status = 'completed';
+            
+            // Only set a timestamp if it isn't set yet
+            if (!$this->completed_at) {
+                $this->completed_at = now();
+            }
+        } elseif ($paid > 0) {
+            $this->loan_status = 'ongoing';
+            $this->completed_at = null;
+        } elseif ($this->disbursement_date || $this->disbursed_at) {
+            $this->loan_status = 'active';
+            $this->completed_at = null;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | OVERDUE VALIDATION BOUNDARY
+        |--------------------------------------------------------------------------
+        */
+        if ($this->due_date && now()->greaterThan(\Carbon\Carbon::parse($this->due_date)) && $this->balance > 0) {
+            $this->loan_status = 'overdue';
+        }
+
+        // 🚀 THE CRITICAL FIX: Use quietSave() or save directly without triggering loops
+        $this->save();
+
+        /*
+        |--------------------------------------------------------------------------
+        | TIMELINE LOGGER HOOKS (Now isolated safely out of loop scope)
+        |--------------------------------------------------------------------------
+        */
+        if ($previousStatus !== 'overdue' && $this->loan_status === 'overdue') {
+            LoanTimelineService::record($this, 'loan_overdue', 'Loan moved to overdue status');
+        }
+
+        if ($previousStatus !== 'completed' && $this->loan_status === 'completed') {
+            LoanTimelineService::record($this, 'loan_completed', 'Loan fully settled');
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | FIXED REPAYMENT CALENDAR GENERATOR (Locked to Disbursement Date)
+    |--------------------------------------------------------------------------
+    */
+    public function generateSchedule()
+    {
+        $this->schedules()->delete();
+
+        $balance = $this->total_payable;
+        $months = $this->duration_months;
+
+        $monthlyPrincipal = $this->amount / $months;
+        $monthlyInterest = $this->interest_amount / $months;
+        $monthlyInstallment = $this->monthly_installment;
+
+        // 🚀 THE FIX: Calculate calendar months starting from the base loan date
+        $startDate = $this->disbursed_at ? \Carbon\Carbon::parse($this->disbursed_at) : \Carbon\Carbon::parse($this->loan_date);
+
+        for ($i = 1; $i <= $months; $i++) {
+            $balance -= $monthlyInstallment;
+            
+            // Increment cleanly based on the base date signature
+            $calculatedDueDate = (clone $startDate)->addMonths($i);
+
+            $this->schedules()->create([
+                'installment_number' => $i,
+                'due_date'           => $calculatedDueDate->format('Y-m-d'),
+                'principal_amount'   => round($monthlyPrincipal, 2),
+                'interest_amount'    => round($monthlyInterest, 2),
+                'installment_amount' => round($monthlyInstallment, 2),
+                'balance_after'      => max(round($balance, 2), 0),
+                'status'             => 'pending',
+            ]);
+        }
+    }
+
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | STATE HELPERS
+    |--------------------------------------------------------------------------
+    */
+
+    public function canRepay()
+    {
+        return in_array($this->loan_status, [
+
+            'active',
+            'ongoing',
+            'overdue',
+
+        ]);
+    }
+
+    public function canDisburse()
+    {
+        return
+            $this->application_status === 'approved' &&
+            $this->loan_status === 'not_disbursed';
+    }
+
+    //public function isCompleted()
+    //{
+    //    return $this->loan_status === 'completed';
+    //}
+    public function isCompleted()
+    {
+    return $this->loan_status === 'completed'
+        || $this->balance <= 0;
+    }
+
+    public function isOverdue()
+    {
+        return $this->loan_status === 'overdue';
+    }
+
+    public function schedules()
+    {
+    return $this->hasMany(
+        LoanSchedule::class
+    );
+    }
+
+
+    //Auto-Calculate Overdue Loans
+
+    //public function isOverdue() {
+    //    return now()->gt($this->due_date)
+    //    && $this->balance > 0;
+    //}
+
+    public function applyPenalty()
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | PREVENT DOUBLE PENALTY
+        |--------------------------------------------------------------------------
+        */
+
+        if ($this->penalty_applied) {
+        return;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | SIMPLE 5% PENALTY
+        |--------------------------------------------------------------------------
+        */
+
+        $penalty =
+            $this->balance * 0.05;
+
+        /*
+        |--------------------------------------------------------------------------
+        | UPDATE LOAN
+        |--------------------------------------------------------------------------
+        */
+
+        $this->update([
+
+            'loan_status' => 'overdue',
+
+            'penalty_amount' => $penalty,
+
+            'penalty_applied' => true,
+
+            'balance' => $this->balance + $penalty,
+        ]);
+
+            /*LoanTimelineService::record(
+
+            $this,
+
+            'loan_overdue',
+
+            "Penalty applied: KES {$penalty}"
+
+            );*/
+
+        LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            'Loan marked as overdue and penalty applied',
+            [
+                'penalty' => $penalty
+            ]
+        );
+
+    }
+
+    public static function processOverdues()
+    {
+        $loans = self::whereIn('loan_status', [
+
+            'active',
+            'ongoing',
+
+        ])->get();
+
+        foreach ($loans as $loan) {
+
+            if ($loan->isOverdue()) {
+
+                $loan->applyPenalty();
+            }
+        }
+    }
+
+    public function approvedBy()
+    {
+        return $this->belongsTo(
+            User::class,
+            'approved_by'
+        );
+    }
+
+    public function disbursedBy()
+    {
+        return $this->belongsTo(
+            User::class,
+            'disbursed_by'
+        );
+    }
+
+
+    public function healthStatus()
+    {
+        if ($this->loan_status === 'completed') {
+            return 'healthy';
+        }
+
+        if ($this->penalty_amount > 0) {
+            return 'watchlist';
+        }
+
+        if (
+            now()->gt($this->due_date) &&
+            $this->balance > 0
+        ) {
+            return 'non_performing';
+        }
+
+        return 'performing';
+    }
+
+    public function histories()
+	{
+    return $this->hasMany(LoanHistory::class)
+        ->latest();
+	}
+
+    // In app/Models/Loan.php
+
+    public function getStatusAttribute()
+    {
+        // If the loan is not yet disbursed, it's not "active"
+        if ($this->loan_status === 'not_disbursed') {
+            return 'Pending/Not Disbursed';
+        }
+
+        // If the balance is zero or negative, it's fully paid
+        if ($this->balance <= 0) {
+            return 'Paid';
+        }
+
+        // Check if the due date has passed
+        if (\Carbon\Carbon::parse($this->due_date)->isPast()) {
+            return 'Overdue';
+        }
+
+        // Otherwise, it's currently active
+        return 'Active';
+    }
+
+}
+-e 
+--- END: app/Models/Loan.php ---
+
+--- START: app/Models/SystemRule.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class SystemRule extends Model
+{
+    protected $fillable = [
+
+        'name',
+
+        'effective_from',
+
+        'monthly_contribution',
+
+        'shares_allocation',
+
+        'insurance_allocation',
+
+        'penalty_amount',
+
+        'grace_days',
+
+        'interest_rate',
+
+        'loan_multiplier',
+
+        'max_repayment_months',
+        
+        'exit_refund_percentage',
+
+        'active',
+
+        'notes',
+    ];
+
+    protected $casts = [
+
+        'effective_from' => 'date',
+
+        'active' => 'boolean',
+    ];
+
+
+    public function contributions()
+    {
+        return $this->hasMany(
+            Contribution::class,
+            'rule_id'
+        );
+    }
+}
+-e 
+--- END: app/Models/SystemRule.php ---
+
+--- START: app/Models/ContributionAllocation.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class ContributionAllocation extends Model
+{
+    protected $fillable = [
+
+        'contribution_id',
+        'contribution_schedule_id',
+        'amount',
+
+    ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | RELATIONSHIPS
+    |--------------------------------------------------------------------------
+    */
+
+    public function contribution()
+    {
+        return $this->belongsTo(Contribution::class);
+    }
+
+    public function schedule()
+    {
+        return $this->belongsTo(
+            ContributionSchedule::class,
+            'contribution_schedule_id'
+        );
+    }
+}
+-e 
+--- END: app/Models/ContributionAllocation.php ---
+
+--- START: app/Models/AuditLog.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo; // <--- MAKE SURE THIS IS HERE
+
+class AuditLog extends Model
+{
+    protected $fillable = [
+        'user_id',
+        'action',
+        'entity_type',
+        'entity_id',
+        'description',
+        'old_values',
+        'new_values',
+        'ip_address',
+        'admin_name',
+        'admin_email',
+    ];
+
+    protected $casts = [
+        'old_values' => 'array',
+        'new_values' => 'array',
+    ];
+
+    /**
+     * Establish a direct profile link to the responsible user.
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+}-e 
+--- END: app/Models/AuditLog.php ---
+
+--- START: app/Models/ContributionSchedule.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class ContributionSchedule extends Model
+{
+    protected $fillable = [
+
+        'borrower_id',
+        'chama_id',
+
+        'rule_id',
+
+        'period',
+        'expected_amount',
+        'paid_amount',
+        'balance',
+        'penalty',
+        'due_date',
+        'status',
+    ];
+
+    public function borrower()
+    {
+        return $this->belongsTo(Borrower::class);
+    }
+
+    public function allocations()
+    {
+        return $this->hasMany(
+            ContributionAllocation::class
+        );
+    }
+
+    public function rule()
+    {
+        return $this->belongsTo(SystemRule::class);
+    }
+}-e 
+--- END: app/Models/ContributionSchedule.php ---
+
+--- START: app/Models/Expense.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Expense extends Model
+{
+    protected $table = 'expenses';
+
+    protected $fillable = [
+        'expense_date',
+        'category',
+        'amount',
+        'payment_method',
+        'reference_number',
+        'description',
+        'recorded_by_user_id',
+        'attachment_path'
+    ];
+
+    /**
+     * Relationship to fetch the system user/officer who logged this outlay record.
+     */
+    public function recorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recorded_by_user_id');
+    }
+}
+
+-e 
+--- END: app/Models/Expense.php ---
+
+--- START: app/Models/Contribution.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Contribution extends Model
+{
+    protected $fillable = [
+
+        'borrower_id',
+        'receipt_no',
+        'amount',
+        'shares_amount',
+        'insurance_amount',
+        'contribution_date',
+        'period',
+	'status',
+	'is_reversed',
+        'type',
+        'notes',
+        'chama_id',
+	'rule_id',
+	'transaction_code',
+
+    ];
+
+    public function borrower()
+    {
+        return $this->belongsTo(Borrower::class);
+    }
+
+    public function chama()
+    {
+        return $this->belongsTo(Chama::class);
+    }
+
+    public function allocations()
+    {
+        return $this->hasMany(
+            ContributionAllocation::class
+        );
+    }
+
+    public function shareLedger()
+    {
+        return $this->hasOne(ShareLedger::class);
+    }
+
+    public function insuranceLedger()
+    {
+        return $this->hasOne(InsuranceLedger::class);
+    }
+
+    public function rule()
+	{
+    	return $this->belongsTo(SystemRule::class);
+	}
+}
+-e 
+--- END: app/Models/Contribution.php ---
+
+--- START: app/Models/Chama.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Chama extends Model
+{
+    use HasFactory;
+    
+    protected $fillable = [
+        'name',
+        'monthly_contribution',
+        'description',
+    ];
+
+    public function borrowers()
+    {
+        return $this->hasMany(Borrower::class);
+    }
+
+    public function contributions()
+    {
+        return $this->hasMany(Contribution::class);
+    }
+}
+-e 
+--- END: app/Models/Chama.php ---
+
+--- START: app/Models/WelfareClaim.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class WelfareClaim extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'member_id',
+        'claim_type',
+        'amount_requested',
+        'amount_approved',
+        'status',
+        'description',
+        'attachment_path',
+        'reviewed_by',
+        'reviewed_at',
+        'rejection_reason',
+    ];
+
+    /**
+     * Get the member who submitted the welfare claim.
+     */
+    public function member(): BelongsTo
+    {
+        // Change 'User::class' to 'Member::class' if your member table uses a different model
+        return $this->belongsTo(Borrower::class, 'member_id');
+    }
+
+    /**
+     * Get the official/admin who reviewed the claim.
+     */
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+
+}
+
+-e 
+--- END: app/Models/WelfareClaim.php ---
+
+--- START: app/Models/User.php ---
+<?php
+
+namespace App\Models;
+
+// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Spatie\Permission\Traits\HasRoles;
+
+#[Fillable(['name', 'email', 'password'])]
+#[Hidden(['password', 'remember_token'])]
+class User extends Authenticatable
+{
+    /** @use HasFactory<UserFactory> */
+	use HasFactory, Notifiable;
+	use HasRoles;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+        ];
+    }
+}
+-e 
+--- END: app/Models/User.php ---
+
+--- START: app/Models/InsuranceLedger.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class InsuranceLedger extends Model
+{
+    protected $fillable = [
+
+        'borrower_id',
+        'contribution_id',
+
+        'transaction_type',
+        'description',
+
+        'credit',
+        'debit',
+        'balance',
+
+        'transaction_date',
+    ];
+
+    public function borrower()
+    {
+        return $this->belongsTo(Borrower::class);
+    }
+
+    public function contribution()
+    {
+        return $this->belongsTo(Contribution::class);
+    }
+}
+-e 
+--- END: app/Models/InsuranceLedger.php ---
+
+--- START: app/Models/DividendPayoutsLog.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class DividendPayoutsLog extends Model
+{
+    protected $table = 'dividend_payouts_logs';
+
+    protected $fillable = [
+        'financial_year',
+        'total_profit_pool',
+        'total_group_shares_base',
+        'status',
+        'board_resolution_minutes',
+        'authorized_by_user_id'
+    ];
+
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(DividendAllocation::class, 'dividend_log_id');
+    }
+
+    public function authorizer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'authorized_by_user_id');
+    }
+}
+
+-e 
+--- END: app/Models/DividendPayoutsLog.php ---
+
+--- START: app/Models/LoanHistory.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class LoanHistory extends Model
+{
+    protected $fillable = [
+        'loan_id',
+        'user_id',
+        'event',
+        'description',
+        'metadata',
+    ];
+
+    protected $casts = [
+        'metadata' => 'array',
+    ];
+
+    public function loan()
+    {
+        return $this->belongsTo(Loan::class);
+    }
+
+    public function user()
+    {
+	    return $this->belongsTo(User::class);
+    }
+
+}
+-e 
+--- END: app/Models/LoanHistory.php ---
+
+--- START: app/Models/Repayment.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Repayment extends Model
+{
+    protected $fillable = [
+
+        'loan_id',
+
+        'reference_number',
+
+        'amount',
+
+        'payment_method',
+
+        'transaction_code',
+
+        'payment_status',
+
+        'payment_date',
+
+        'notes',
+
+        'received_by',
+
+        'receipt_number',
+    ];
+
+    /*
+    |----------------------------------------------------------------------
+    | RELATIONSHIP
+    |----------------------------------------------------------------------
+    */
+
+    public function loan()
+    {
+        return $this->belongsTo(Loan::class);
+    }
+
+    /*
+    |----------------------------------------------------------------------
+    | AUTO GENERATE REFERENCE
+    |----------------------------------------------------------------------
+    */
+
+    protected static function booted()
+    {
+    static::creating(function ($repayment) {
+
+        /*
+        |--------------------------------------------------------------------------
+        | PAYMENT REFERENCE
+        |--------------------------------------------------------------------------
+        */
+
+        $repayment->reference_number =
+            'PAY-' . now()->format('YmdHis') . '-' . rand(100, 999);
+
+        /*
+        |--------------------------------------------------------------------------
+        | RECEIPT NUMBER
+        |--------------------------------------------------------------------------
+        */
+
+        $repayment->receipt_number =
+            'RCPT-' . now()->format('Ymd') . '-' . rand(1000, 9999);
+
+      });
+    }
+}-e 
+--- END: app/Models/Repayment.php ---
+
+--- START: app/Models/FinancialYearState.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class FinancialYearState extends Model
+{
+    protected $table = 'financial_years_states';
+
+    protected $fillable = [
+        'calendar_year',
+        'status',
+        'closed_at_date',
+        'closed_shares_aggregate',
+        'closed_reserves_aggregate',
+        'audit_closure_notes',
+        'closed_by_user_id'
+    ];
+}
+
+-e 
+--- END: app/Models/FinancialYearState.php ---
+
+--- START: app/Models/SettingMipangilio.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class SettingMipangilio extends Model
+{
+    protected $table = 'system_settings_mipangilio';
+
+    protected $fillable = [
+        'setting_key',
+        'setting_display_label',
+        'setting_value',
+        'field_type_context',
+        'settings_category_group'
+    ];
+    
+    /**
+     * Helper method to dynamically fetch settings value strings anywhere across the application.
+     */
+    public static function getVal($key, $defaultFallback = null)
+    {
+        return self::where('setting_key', $key)->value('setting_value') ?? $defaultFallback;
+    }
+}
+
+-e 
+--- END: app/Models/SettingMipangilio.php ---
+
+--- START: app/Models/Malipo.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Malipo extends Model
+{
+    protected $table = 'malipo_records';
+
+    protected $fillable = [
+        'deni_id', 'amount_paid', 'payment_date', 'malipo_channel',
+        'transaction_reference_code', 'particulars_notes', 'received_by_user_id'
+    ];
+
+    /**
+     * Link back to the parent credit application row entry.
+     */
+    public function deni(): BelongsTo
+    {
+        return $this->belongsTo(Deni::class, 'deni_id');
+    }
+
+    /**
+     * Link to the user officer who received the cash.
+     */
+    public function collector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'received_by_user_id');
+    }
+}
+
+-e 
+--- END: app/Models/Malipo.php ---
+
+--- START: app/Models/RetainedEarningsLedger.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class RetainedEarningsLedger extends Model
+{
+    protected $table = 'retained_earnings_ledger';
+
+    protected $fillable = [
+        'borrower_id',
+        'transaction_type',
+        'reference_code',
+        'amount',
+        'description_particulars',
+        'running_balance',
+        'logged_by_user_id'
+    ];
+
+    /**
+     * Relationship mapping back to the member who originated this equity retention chunk.
+     */
+    public function originator(): BelongsTo
+    {
+        return $this->belongsTo(Borrower::class, 'borrower_id');
+    }
+
+    /**
+     * Relationship mapping to the internal administrative controller who logged the row.
+     */
+    public function authorizer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'logged_by_user_id');
+    }
+}
+
+-e 
+--- END: app/Models/RetainedEarningsLedger.php ---
+
+--- START: app/Models/DividendAllocation.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class DividendAllocation extends Model
+{
+    protected $table = 'dividend_allocations';
+
+    protected $fillable = [
+        'dividend_log_id',
+        'borrower_id',
+        'member_shares_snapshot',
+        'ownership_percentage',
+        'payout_amount',
+        'payout_status'
+    ];
+
+    public function log(): BelongsTo
+    {
+        return $this->belongsTo(DividendPayoutsLog::class, 'dividend_log_id');
+    }
+
+    public function member(): BelongsTo
+    {
+        return $this->belongsTo(Borrower::class, 'borrower_id');
+    }
+}
+
+-e 
+--- END: app/Models/DividendAllocation.php ---
+
+--- START: app/Models/ShareLedger.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class ShareLedger extends Model
+{
+    protected $fillable = [
+
+        'borrower_id',
+        'contribution_id',
+        'transaction_type',
+        'description',
+        'credit',
+        'debit',
+        'balance',
+        'transaction_date',
+    ];
+
+    public function borrower()
+    {
+        return $this->belongsTo(Borrower::class);
+    }
+
+    public function contribution()
+    {
+        return $this->belongsTo(Contribution::class);
+    }
+}
+-e 
+--- END: app/Models/ShareLedger.php ---
+
+--- START: app/Models/LoanSchedule.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class LoanSchedule extends Model
+{
+    protected $fillable = [
+
+        'loan_id',
+
+        'installment_number',
+
+        'due_date',
+
+        'principal_amount',
+
+        'interest_amount',
+
+        'installment_amount',
+
+        'balance_after',
+
+        'status',
+    ];
+
+    public function loan()
+    {
+        return $this->belongsTo(Loan::class);
+    }
+}
+-e 
+--- END: app/Models/LoanSchedule.php ---
+
+--- START: app/Models/Deni.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Deni extends Model
+{
+    protected $table = 'deni_applications';
+
+    protected $fillable = [
+        'borrower_id', 'amount_requested', 'principal_disbursed', 'interest_accrued',
+        'total_payable', 'outstanding_balance', 'penalty_accumulated', 'repayment_period_months',
+        'monthly_installment', 'approval_status', 'deni_status', 'application_date',
+        'disbursed_at_date', 'maturity_date', 'authorized_by_user_id', 'credit_officer_notes'
+    ];
+
+    /**
+     * Link directly back to the member borrower file.
+     */
+    public function member(): BelongsTo
+    {
+        return $this->belongsTo(Borrower::class, 'borrower_id');
+    }
+
+    /**
+     * Track all sub-repayments linked to this loan.
+     */
+    public function malipoHistory(): HasMany
+    {
+        return $this->hasMany(Malipo::class, 'deni_id');
+    }
+}
+
+-e 
+--- END: app/Models/Deni.php ---
+
+--- START: app/Models/Borrower.php ---
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+
+use Illuminate\Database\Eloquent\Model;
+
+class Borrower extends Model
+{
+    use HasFactory;
+
+   protected $fillable = [
+        'firstname',
+        'middlename',
+        'lastname',
+        'contact_no',
+        'address',
+        'email',
+        'tax_id',
+        'chama_id',
+        'registration_date',
+        'borrower_status',
+    ];
+
+    public function getFullNameAttribute()
+      {
+        return trim("{$this->firstname} {$this->middlename} {$this->lastname}");
+    }
+
+    public function calculateCreditScore()
+    {
+    $score = 0;
+
+    /*
+    |--------------------------------------------------------------------------
+    | CONTRIBUTION CONSISTENCY
+    |--------------------------------------------------------------------------
+    */
+
+    $contributionMonths = $this->contributions()
+        ->select('period')
+        ->distinct()
+        ->count();
+
+    if ($contributionMonths >= 12) {
+        $score += 40;
+    } elseif ($contributionMonths >= 6) {
+        $score += 25;
+    } elseif ($contributionMonths >= 3) {
+        $score += 10;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | REPAYMENT DISCIPLINE
+    |--------------------------------------------------------------------------
+    */
+
+    $loans = $this->loans;
+
+    $paidLoans = $loans
+        ->where('status', 'paid')
+        ->count();
+
+    $overdueLoans = $loans
+        ->where('status', 'overdue')
+        ->count();
+
+    $score += ($paidLoans * 10);
+
+    if ($score > 40) {
+        $score = 40;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | OVERDUE PENALTY
+    |--------------------------------------------------------------------------
+    */
+
+    if ($overdueLoans > 0) {
+        $score -= 20;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CONTRIBUTION VOLUME
+    |--------------------------------------------------------------------------
+    */
+
+    $totalContributions = $this->contributions()
+        ->sum('amount');
+
+    if ($totalContributions >= 100000) {
+        $score += 20;
+    } elseif ($totalContributions >= 50000) {
+        $score += 10;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | NORMALIZE
+    |--------------------------------------------------------------------------
+    */
+
+    if ($score < 0) {
+        $score = 0;
+    }
+
+    if ($score > 100) {
+        $score = 100;
+    }
+
+    return $score;
+    }
+
+    public function riskGrade()
+    {
+    $score = $this->calculateCreditScore();
+
+    if ($score >= 80) {
+        return 'LOW RISK';
+    }
+
+    if ($score >= 50) {
+        return 'MEDIUM RISK';
+    }
+
+    return 'HIGH RISK';
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | MEMBER STATUS
+    |--------------------------------------------------------------------------
+    */
+
+    public function memberStatus()
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | DELINQUENT
+        |--------------------------------------------------------------------------
+        */
+
+        if (
+            $this->loans()
+                ->where('loan_status', 'overdue')
+                ->exists()
+        ) {
+
+            return 'DELINQUENT';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | BORROWING
+        |--------------------------------------------------------------------------
+        */
+
+        if (
+            $this->loans()
+                ->whereIn('loan_status', [
+
+                    'active',
+                    'ongoing',
+
+                ])
+                ->exists()
+        ) {
+
+            return 'BORROWING';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | ACTIVE
+        |--------------------------------------------------------------------------
+        */
+
+        if (
+            $this->contributions()->exists()
+        ) {
+
+            return 'ACTIVE';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | INACTIVE
+        |--------------------------------------------------------------------------
+        */
+
+        return 'INACTIVE';
+    }
+
+
+    public function totalShares()
+    {
+        return $this->contributions()
+            ->sum('shares_amount');
+    }
+
+    public function totalInsurance()
+    {
+        return $this->contributions()
+            ->sum('insurance_amount');
+    }
+
+    public function totalContributionsAmount()
+    {
+        return $this->contributions()
+            ->sum('amount');
+    }
+
+    public function totalArrears()
+    {
+        return $this->contributionSchedules()
+            ->where('balance', '>', 0)
+            ->sum('balance');
+    }
+
+    public function advanceBalance()
+    {
+        $advance = $this->contributionSchedules()
+            ->where('balance', '<', 0)
+            ->sum('balance');
+
+        return abs($advance);
+    }
+
+
+    /*public function contributionStatus()
+    {
+        $hasOverdue = $this->contributionSchedules()
+            ->whereIn('status', ['partial', 'overdue'])
+            ->exists();
+
+        if ($hasOverdue) {
+            return 'ARREARS';
+        }
+
+        $hasAdvance = $this->contributionSchedules()
+            ->where('balance', '<', 0)
+            ->exists();
+
+        if ($hasAdvance) {
+            return 'ADVANCED';
+        }
+
+        return 'CURRENT';
+    }
+        */
+
+
+    public function contributionStatus()
+    {
+        $schedules = $this->contributionSchedules;
+
+        if (!$schedules || $schedules->isEmpty()) {
+            return 'INACTIVE';
+        }
+
+        $hasArrears = $schedules->whereIn('status', ['partial', 'overdue'])->isNotEmpty();
+
+        if ($hasArrears) {
+            return 'ARREARS';
+        }
+
+        $hasAdvance = $schedules->sum('balance') < 0;
+
+        if ($hasAdvance) {
+            return 'ADVANCED';
+        }
+
+        return 'CURRENT';
+    }
+
+
+  
+    public function loans()
+    {
+    return $this->hasMany(Loan::class);
+    }
+
+    public function chama()
+    {
+    return $this->belongsTo(Chama::class);
+    }
+
+    public function contributions()
+    {
+    return $this->hasMany(Contribution::class);
+    }
+
+    public function contributionSchedules()
+    {
+    return $this->hasMany(ContributionSchedule::class);
+    }
+
+      public function shareLedgers()
+    {
+        return $this->hasMany(ShareLedger::class);
+    }
+ 
+    public function insuranceLedgers()
+    {
+        return $this->hasMany(InsuranceLedger::class);
+    }
+
+
+}
+-e 
+--- END: app/Models/Borrower.php ---
+

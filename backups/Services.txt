@@ -1,0 +1,2917 @@
+--- START: app/Services/NotificationService.php ---
+<?php
+
+namespace App\Services;
+
+use DB;
+
+class NotificationService
+{
+    /**
+     * Send system notifications/alerts
+     */
+    public static function send($borrowerId, $type, $message)
+    {
+        // Log to database table notifications log for UI alerts feed
+        DB::table('notifications')->insert([
+            'borrower_id' => $borrowerId,
+            'type' => $type,
+            'message' => $message,
+            'read' => 0,
+            'created_at' => now(),
+            'updated_at' => now()
+        ]);
+        
+        // 💡 Pro-Tip: You can easily append your corporate Safaricom/AfricasTalking SMS API integration link here later!
+    }
+}
+
+-e 
+--- END: app/Services/NotificationService.php ---
+
+--- START: app/Services/DashboardService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Borrower;
+use App\Models\Contribution;
+use App\Models\ContributionSchedule;
+use App\Services\SettingService;
+
+class DashboardService
+{
+    /*
+    |--------------------------------------------------------------------------
+    | KPI SUMMARY
+    |--------------------------------------------------------------------------
+    */
+
+    public function kpis()
+    {
+        $currentMonth = now()->format('Y-m');
+
+        $totalMembers = Borrower::count();
+
+        $monthlyTotal = Contribution::where('period', $currentMonth)
+            ->sum('amount');
+
+        $totalContributions = Contribution::sum('amount');
+
+        $paidMembers = Contribution::where('period', $currentMonth)
+            ->pluck('borrower_id')
+            ->unique()
+            ->count();
+
+        $pendingMembers = $totalMembers - $paidMembers;
+
+        return [
+            'total_contributions' => $totalContributions,
+            'monthly_total' => $monthlyTotal,
+            'total_members' => $totalMembers,
+            'paid_members' => $paidMembers,
+            'pending_members' => $pendingMembers,
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | COLLECTION PERFORMANCE
+    |--------------------------------------------------------------------------
+    */
+
+    public function collectionStats()
+    {
+        $totalMembers = Borrower::count();
+
+        $expected = $totalMembers * SettingService::get('monthly_contribution', SettingService::monthlyContribution());
+
+        $actual = Contribution::where('period', now()->format('Y-m'))
+            ->sum('amount');
+
+        $rate = $expected > 0 ? ($actual / $expected) * 100 : 0;
+
+        return [
+            'expected' => $expected,
+            'actual' => $actual,
+            'rate' => round($rate, 2),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | ARREARS INTELLIGENCE
+    |--------------------------------------------------------------------------
+    */
+
+    public function arrears()
+    {
+        $arrearsQuery = ContributionSchedule::with('borrower')
+            ->where('balance', '>', 0);
+
+        $totalBalance = $arrearsQuery->sum('balance');
+
+        $top = $arrearsQuery
+            ->orderByDesc('balance')
+            ->take(10)
+            ->get();
+
+        return [
+            'total_balance' => $totalBalance,
+            'top' => $top,
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | MONTHLY CHART DATA
+    |--------------------------------------------------------------------------
+    */
+
+    public function monthlyTrends()
+    {
+        $data = Contribution::selectRaw('period, SUM(amount) as total')
+            ->groupBy('period')
+            ->orderBy('period')
+            ->get();
+
+        return [
+            'labels' => $data->pluck('period'),
+            'data' => $data->pluck('total'),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | STATUS CHART DATA
+    |--------------------------------------------------------------------------
+    */
+
+    public function statusBreakdown()
+    {
+        return [
+            Contribution::where('status', 'paid')->count(),
+            Contribution::where('status', 'partial')->count(),
+            Contribution::where('status', 'pending')->count(),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | TOP CONTRIBUTORS
+    |--------------------------------------------------------------------------
+    */
+
+    public function topContributors()
+    {
+        return Contribution::with('borrower')
+            ->selectRaw('borrower_id, SUM(amount) as total')
+            ->groupBy('borrower_id')
+            ->orderByDesc('total')
+            ->take(5)
+            ->get();
+    }
+}
+-e 
+--- END: app/Services/DashboardService.php ---
+
+--- START: app/Services/DividendAllocationService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Borrower;
+use App\Models\ShareLedger;
+use App\Models\DividendPayoutsLog;
+use App\Models\DividendAllocation;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+
+class DividendAllocationService
+{
+    /**
+     * Preview individual dividend splits without committing changes to the database.
+     */
+    public function previewAllocations($totalProfitPool)
+    {
+        $totalProfitPool = (float) $totalProfitPool;
+        if ($totalProfitPool <= 0) {
+            return ['total_group_shares' => 0, 'allocations' => []];
+        }
+
+        // 1. Fetch only active members (exited/inactive accounts are skipped)
+        $activeMembers = Borrower::where('borrower_status', 'active')->get();
+        
+        $rawAllocations = [];
+        $totalGroupSharesBase = 0.00;
+
+        // 2. Compute individual live shares equity balances
+        foreach ($activeMembers as $member) {
+            $sharesBalance = ShareLedger::where('borrower_id', $member->id)->sum('credit') 
+                           - ShareLedger::where('borrower_id', $member->id)->sum('debit');
+            
+            $sharesBalance = max(0, (float) $sharesBalance);
+
+            if ($sharesBalance > 0) {
+                $rawAllocations[] = [
+                    'borrower_id'            => $member->id,
+                    'full_name'              => $member->firstname . ' ' . $member->lastname,
+                    'national_id'            => $member->tax_id ?? 'N/A',
+                    'member_shares_snapshot' => $sharesBalance,
+                ];
+                $totalGroupSharesBase += $sharesBalance;
+            }
+        }
+
+        // 3. Calculate proportional weights and cash payouts
+        $finalAllocations = [];
+        if ($totalGroupSharesBase > 0) {
+            foreach ($rawAllocations as $alloc) {
+                $ownershipPercentage = ($alloc['member_shares_snapshot'] / $totalGroupSharesBase) * 100;
+                $payoutAmount = ($ownershipPercentage / 100) * $totalProfitPool;
+
+                $finalAllocations[] = [
+                    'borrower_id'            => $alloc['borrower_id'],
+                    'full_name'              => $alloc['full_name'],
+                    'national_id'            => $alloc['national_id'],
+                    'member_shares_snapshot' => round($alloc['member_shares_snapshot'], 2),
+                    'ownership_percentage'   => round($ownershipPercentage, 2),
+                    'payout_amount'          => round($payoutAmount, 2),
+                ];
+            }
+        }
+
+        return [
+            'total_group_shares' => round($totalGroupSharesBase, 2),
+            'allocations'        => $finalAllocations
+        ];
+    }
+
+    /**
+     * Commit the dividend payout event logs and individual allocations into database tables.
+     */
+    public function executePayout($financialYear, $totalProfitPool, $boardMinutes)
+    {
+        return DB::transaction(function () use ($financialYear, $totalProfitPool, $boardMinutes) {
+            // 1. Run simulation to fetch balanced arrays
+            $preview = $this->previewAllocations($totalProfitPool);
+            
+            if (count($preview['allocations']) === 0) {
+                throw new \Exception("🛑 Execution Aborted: Group share capital base is empty. Payout generation halted.");
+            }
+
+            // 🛠️ HARD ROADBLOCK SECURITY FIREWALL: Verify vault reserves balance on disk before execution
+            $currentVaultBalanceBefore = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+            if ($totalProfitPool > $currentVaultBalanceBefore) {
+                throw new \Exception("🛑 Liquidity Firewall: Dividend payout pool of KES " . number_format($totalProfitPool, 2) . " exceeds current liquid Cash Vault reserves (KES " . number_format($currentVaultBalanceBefore, 2) . ").");
+            }
+
+            // 2. Create master log row journal
+            $log = DividendPayoutsLog::create([
+                'financial_year'           => (int) $financialYear,
+                'total_profit_pool'        => (float) $totalProfitPool,
+                'total_group_shares_base'  => $preview['total_group_shares'],
+                'status'                   => 'completed',
+                'board_resolution_minutes' => $boardMinutes,
+                'authorized_by_user_id'     => Auth::id() ?? 1,
+            ]);
+
+            // 3. Batch insert individual member allocations
+            foreach ($preview['allocations'] as $alloc) {
+                DividendAllocation::create([
+                    'dividend_log_id'        => $log->id,
+                    'borrower_id'            => $alloc['borrower_id'],
+                    'member_shares_snapshot' => $alloc['member_shares_snapshot'],
+                    'ownership_percentage'   => $alloc['ownership_percentage'],
+                    'payout_amount'          => $alloc['payout_amount'],
+                    'payout_status'          => 'paid',
+                ]);
+
+                // CREDIT MEMBER SUB-LEDGER INDIVIDUALLY: Add payout to their active shares pool
+                $lastShareBalance = \App\Models\ShareLedger::where('borrower_id', $alloc['borrower_id'])
+                    ->orderBy('id', 'desc')
+                    ->value('balance') ?? 0;
+
+                \App\Models\ShareLedger::create([
+                    'borrower_id'      => $alloc['borrower_id'],
+                    'transaction_type' => 'dividend_payout',
+                    'description'      => "🟢 REVENUE ALLOCATION: Received FY-{$financialYear} Dividend Payout profit slice based on share equity ownership weight.",
+                    'debit'            => 0,
+                    'credit'           => $alloc['payout_amount'],
+                    'balance'          => round($lastShareBalance + $alloc['payout_amount'], 2),
+                    'transaction_date' => now()->format('Y-m-d')
+                ]);
+            }
+
+            // ==========================================================================
+            // ⚖️ STEP 4: BALANCED DOUBLE-ENTRY CENTRAL VAULT TRANSACTIONS
+            // ==========================================================================
+            
+            // ENTRY A: Deduct the cumulative gross profit pool sum out of central loan reserves cash vault
+            $currentVaultBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+            \DB::table('loan_reserves')->insert([
+                'loan_id'          => null,
+                'repayment_id'     => null,
+                'type'             => 'drawdown',
+                'transaction_code' => strtoupper($financialYear . '-DIV-POOL'),
+                'description'      => "🔴 SURPLUS REVENUE DISBURSEMENT: Gross Dividend Profit Pool split allocated and paid out to active members for FY-{$financialYear}.",
+                'debit'            => $totalProfitPool,
+                'credit'           => 0,
+                'balance'          => round($currentVaultBalance - $totalProfitPool, 2),
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);
+
+            // ENTRY B (🔥 CRITICAL FOR BANNER BALANCING): Re-deposit the pool into master ledger as member savings injections.
+            // This guarantees your Gross Inflow calculation pool captures the exact same cash volume!
+            $currentVaultBalanceAfterDrawdown = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+            \DB::table('loan_reserves')->insert([
+                'loan_id'          => null,
+                'repayment_id'     => null,
+                'type'             => 'contribution_deposit', // Matches your inflows counting index parameter fields
+                'transaction_code' => strtoupper($financialYear . '-DIV-REINVEST'),
+                'description'      => "🟢 DIVIDEND EQUITY RE-INVESTMENT: Cumulative profit pool allocations automatically capitalized back into individual member savings accounts for FY-{$financialYear}.",
+                'debit'            => 0,
+                'credit'           => $totalProfitPool,
+                'balance'          => round($currentVaultBalanceAfterDrawdown + $totalProfitPool, 2), // Restores ledger vault to true value
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);
+
+            // 5. Log to System Audit Trail
+            \App\Models\AuditLog::create([
+                'user_id'     => Auth::id() ?? 1,
+                'action'      => 'dividends_disbursed',
+                'entity_type' => 'App\Models\DividendPayoutsLog',
+                'entity_id'   => $log->id,
+                'description' => "Dividends Pool Authorized: Finalized profit split distribution for FY {$financialYear}. Disbursed KES " . number_format($totalProfitPool, 2) . " across " . count($preview['allocations']) . " active member profiles based on share capital weights.",
+                'admin_name'  => Auth::user()->name ?? 'System Officer',
+                'admin_email' => Auth::user()->email ?? 'admin@chama.test',
+                'ip_address'  => request()->ip()
+            ]);
+
+            return $log;
+        });
+    }
+}
+-e 
+--- END: app/Services/DividendAllocationService.php ---
+
+--- START: app/Services/ContributionEngineService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Borrower;
+use App\Models\Contribution;
+use App\Models\ContributionSchedule;
+use Carbon\Carbon;
+
+use App\Models\ShareLedger;
+use App\Models\InsuranceLedger;
+
+use App\Services\SettingService;
+
+use App\Services\RuleService;
+
+class ContributionEngineService
+{
+    
+
+    /*
+    |--------------------------------------------------------------------------
+    | GENERATE YEAR CONTRIBUTION CALENDAR
+    |--------------------------------------------------------------------------
+    */
+
+    public function generateMonthlySchedules()
+    {
+        
+        $currentPeriod = now()->format('Y-m');
+        $members = Borrower::all();
+
+        foreach ($members as $member) {
+            $regDate = $member->registration_date ? \Carbon\Carbon::parse($member->registration_date) : $member->created_at;
+            
+            // Do not create placeholders for months before they joined
+            if ($currentPeriod < $regDate->format('Y-m')) {
+                continue;
+            }
+
+            $exists = ContributionSchedule::where('borrower_id', $member->id)
+                ->where('period', $currentPeriod)
+                ->exists();
+
+            if (!$exists) {
+                $this->ensureScheduleExists($member->id, $currentPeriod);
+            }
+        }
+    }
+
+
+
+    /* WORKING
+    |--------------------------------------------------------------------------
+    | APPLY CONTRIBUTION PAYMENT
+    |--------------------------------------------------------------------------
+    *
+
+    public function applyContribution(
+        $borrowerId,
+        $amount,
+        $startingPeriod,
+        $clearHistoricalArrears = false
+    ) {
+        $remainingAmount = $amount;
+        $borrower = Borrower::findOrFail($borrowerId);
+        
+        $regDate = $borrower->registration_date ? \Carbon\Carbon::parse($borrower->registration_date) : $borrower->created_at;
+        $registrationPeriod = $regDate->format('Y-m');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 1. PAY THE SELECTED STARTING MONTH FIRST
+        |--------------------------------------------------------------------------
+        *
+        $currentSchedule = $this->ensureScheduleExists($borrowerId, $startingPeriod);
+        $amountNeeded = $currentSchedule->balance;
+
+        if ($amountNeeded > 0 && $remainingAmount > 0) {
+            if ($remainingAmount >= $amountNeeded) {
+                $currentSchedule->paid_amount += $amountNeeded;
+                $currentSchedule->balance = 0;
+                $currentSchedule->status = 'paid';
+                $remainingAmount -= $amountNeeded;
+            } else {
+                $currentSchedule->paid_amount += $remainingAmount;
+                $currentSchedule->balance = $currentSchedule->expected_amount - $currentSchedule->paid_amount;
+                $currentSchedule->status = 'partial';
+                $remainingAmount = 0;
+            }
+            $currentSchedule->save();
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 2. EXCESS PAYMENT -> FUTURE MONTHS IN STRICT ORDER
+        |--------------------------------------------------------------------------
+        *
+        $trackerDate = \Carbon\Carbon::parse($startingPeriod . '-01');
+
+        while ($remainingAmount > 0) {
+            // Move forward exactly 1 month at a time (January -> February -> March...)
+            $trackerDate->addMonth();
+            $nextPeriod = $trackerDate->format('Y-m');
+
+            // Skip future months if they are before the registration date (safety check)
+            if (!$clearHistoricalArrears && $nextPeriod < $registrationPeriod) {
+                continue;
+            }
+
+            $newSchedule = $this->ensureScheduleExists($borrowerId, $nextPeriod);
+            $amountNeeded = $newSchedule->balance;
+
+            if ($amountNeeded <= 0) {
+                continue; // Skip if already paid
+            }
+
+            if ($remainingAmount >= $amountNeeded) {
+                $newSchedule->paid_amount += $amountNeeded;
+                $newSchedule->balance = 0;
+                $newSchedule->status = 'paid';
+                $remainingAmount -= $amountNeeded;
+            } else {
+                $newSchedule->paid_amount += $remainingAmount;
+                $newSchedule->balance = $newSchedule->expected_amount - $newSchedule->paid_amount;
+                $newSchedule->status = 'partial';
+                $remainingAmount = 0;
+            }
+
+            $newSchedule->save();
+
+            / 🚀 LEDGER SPLIT FOR EACH CONSECUTIVE EXCESS MONTH
+            if ($contribution) {
+                $rule = RuleService::forPeriod($nextPeriod);
+                $totalRule = $rule->monthly_contribution ?? $paymentApplied;
+                
+                $sharesSplit = round($paymentApplied * (($rule->shares_allocation ?? $totalRule) / $totalRule), 2);
+                $insuranceSplit = round($paymentApplied * (($rule->insurance_allocation ?? 0) / $totalRule), 2);
+
+                $this->postSharesLedger($contribution, $sharesSplit, $nextPeriod . "-01");
+                $this->postInsuranceLedger($contribution, $insuranceSplit, $nextPeriod . "-01");
+            }
+
+    
+        } 
+    } END OF WORKING*/
+
+
+     
+    /*
+    |--------------------------------------------------------------------------
+    | APPLY CONTRIBUTION PAYMENT
+    |--------------------------------------------------------------------------
+    */
+    public function applyContribution(
+        $borrowerId,
+        $amount,
+        $startingPeriod,
+        $clearHistoricalArrears = false,
+        $contribution = null // 🚀 1. FIXED: Added the 5th parameter here!
+    ) {
+        $remainingAmount = $amount;
+        $borrower = Borrower::findOrFail($borrowerId);
+        
+        $regDate = $borrower->registration_date ? \Carbon\Carbon::parse($borrower->registration_date) : $borrower->created_at;
+        $registrationPeriod = $regDate->format('Y-m');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 1. PAY THE SELECTED STARTING MONTH FIRST
+        |--------------------------------------------------------------------------
+        */
+        $currentSchedule = $this->ensureScheduleExists($borrowerId, $startingPeriod);
+        $amountNeeded = $currentSchedule->balance;
+
+        if ($amountNeeded > 0 && $remainingAmount > 0) {
+            // 🚀 2. FIXED: Define the actual cash applied to this month
+            $paymentApplied = ($remainingAmount >= $amountNeeded) ? $amountNeeded : $remainingAmount;
+
+            if ($remainingAmount >= $amountNeeded) {
+                $currentSchedule->paid_amount += $amountNeeded;
+                $currentSchedule->balance = 0;
+                $currentSchedule->status = 'paid';
+                $remainingAmount -= $amountNeeded;
+            } else {
+                $currentSchedule->paid_amount += $remainingAmount;
+                $currentSchedule->balance = $currentSchedule->expected_amount - $currentSchedule->paid_amount;
+                $currentSchedule->status = 'partial';
+                $remainingAmount = 0;
+            }
+            $currentSchedule->save();
+
+            // 🚀 3. FIXED: Post to ledger for the primary starting month!
+            if ($contribution) {
+                $rule = RuleService::forPeriod($startingPeriod);
+                $totalRule = $rule->monthly_contribution ?? $paymentApplied;
+                
+                $sharesSplit = round($paymentApplied * (($rule->shares_allocation ?? $totalRule) / $totalRule), 2);
+                $insuranceSplit = round($paymentApplied * (($rule->insurance_allocation ?? 0) / $totalRule), 2);
+
+                $this->postSharesLedger($contribution, $sharesSplit, $startingPeriod . "-01");
+                $this->postInsuranceLedger($contribution, $insuranceSplit, $startingPeriod . "-01");
+            }
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 2. EXCESS PAYMENT -> FUTURE MONTHS IN STRICT ORDER
+        |--------------------------------------------------------------------------
+        */
+        $trackerDate = \Carbon\Carbon::parse($startingPeriod . '-01');
+
+        while ($remainingAmount > 0) {
+            // Move forward exactly 1 month at a time (January -> February -> March...)
+            $trackerDate->addMonth();
+            $nextPeriod = $trackerDate->format('Y-m');
+
+            // Skip future months if they are before the registration date (safety check)
+            if (!$clearHistoricalArrears && $nextPeriod < $registrationPeriod) {
+                continue;
+            }
+
+            $newSchedule = $this->ensureScheduleExists($borrowerId, $nextPeriod);
+            $amountNeeded = $newSchedule->balance;
+
+            if ($amountNeeded <= 0) {
+                continue; // Skip if already paid
+            }
+
+            // 🚀 4. FIXED: Define the precise cash applied for this specific excess month loop iteration
+            $paymentApplied = ($remainingAmount >= $amountNeeded) ? $amountNeeded : $remainingAmount;
+
+            if ($remainingAmount >= $amountNeeded) {
+                $newSchedule->paid_amount += $amountNeeded;
+                $newSchedule->balance = 0;
+                $newSchedule->status = 'paid';
+                $remainingAmount -= $amountNeeded;
+            } else {
+                $newSchedule->paid_amount += $remainingAmount;
+                $newSchedule->balance = $newSchedule->expected_amount - $newSchedule->paid_amount;
+                $newSchedule->status = 'partial';
+                $remainingAmount = 0;
+            }
+
+            $newSchedule->save();
+
+            // 🚀 5. FIXED: Double comment slashes and correct scoping for the excess cash months ledger split
+            if ($contribution) {
+                $rule = RuleService::forPeriod($nextPeriod);
+                $totalRule = $rule->monthly_contribution ?? $paymentApplied;
+                
+                $sharesSplit = round($paymentApplied * (($rule->shares_allocation ?? $totalRule) / $totalRule), 2);
+                $insuranceSplit = round($paymentApplied * (($rule->insurance_allocation ?? 0) / $totalRule), 2);
+
+                $this->postSharesLedger($contribution, $sharesSplit, $nextPeriod . "-01");
+                $this->postInsuranceLedger($contribution, $insuranceSplit, $nextPeriod . "-01");
+            }
+        }
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | APPLY CONTRIBUTION PAYMENT
+    |--------------------------------------------------------------------------
+    *
+    public function applyContribution(
+        $borrowerId,
+        $amount,
+        $startingPeriod,
+        $clearHistoricalArrears = false,
+        $contribution = null 
+    ) {
+        $remainingAmount = $amount;
+        $borrower = Borrower::findOrFail($borrowerId);
+        
+        $regDate = $borrower->registration_date ? \Carbon\Carbon::parse($borrower->registration_date) : $borrower->created_at;
+        $registrationPeriod = $regDate->format('Y-m');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 1. PAY THE SELECTED STARTING MONTH FIRST
+        |--------------------------------------------------------------------------
+        *
+        $currentSchedule = $this->ensureScheduleExists($borrowerId, $startingPeriod);
+        $amountNeeded = $currentSchedule->balance;
+
+        if ($amountNeeded > 0 && $remainingAmount > 0) {
+            $paymentApplied = ($remainingAmount >= $amountNeeded) ? $amountNeeded : $remainingAmount;
+
+            if ($remainingAmount >= $amountNeeded) {
+                $currentSchedule->paid_amount += $amountNeeded;
+                $currentSchedule->balance = 0;
+                $currentSchedule->status = 'paid';
+                $remainingAmount -= $amountNeeded;
+            } else {
+                $currentSchedule->paid_amount += $remainingAmount;
+                $currentSchedule->balance = $currentSchedule->expected_amount - $currentSchedule->paid_amount;
+                $currentSchedule->status = 'partial';
+                $remainingAmount = 0;
+            }
+            $currentSchedule->save();
+
+            // 🧹 CLEANED: Old manual ledger insertions removed from here!
+            // Your background ContributionObserver now catches the event and processes it automatically.
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 2. EXCESS PAYMENT -> FUTURE MONTHS IN STRICT CHRONOLOGICAL ORDER
+        |--------------------------------------------------------------------------
+        *
+        $trackerDate = \Carbon\Carbon::parse($startingPeriod . '-01');
+
+        while ($remainingAmount > 0) {
+            $trackerDate->addMonth();
+            $nextPeriod = $trackerDate->format('Y-m');
+
+            if (!$clearHistoricalArrears && $nextPeriod < $registrationPeriod) {
+                continue;
+            }
+
+            $newSchedule = $this->ensureScheduleExists($borrowerId, $nextPeriod);
+            $amountNeeded = $newSchedule->balance;
+
+            if ($amountNeeded <= 0) {
+                continue; 
+            }
+
+            $paymentApplied = ($remainingAmount >= $amountNeeded) ? $amountNeeded : $remainingAmount;
+
+            if ($remainingAmount >= $amountNeeded) {
+                $newSchedule->paid_amount += $amountNeeded;
+                $newSchedule->balance = 0;
+                $newSchedule->status = 'paid';
+                $remainingAmount -= $amountNeeded;
+            } else {
+                $newSchedule->paid_amount += $remainingAmount;
+                $newSchedule->balance = $newSchedule->expected_amount - $newSchedule->paid_amount;
+                $newSchedule->status = 'partial';
+                $remainingAmount = 0;
+            }
+
+            $newSchedule->save();
+
+            // 🧹 CLEANED: Old manual excess ledger insertions removed from here as well!
+            // The observer handles all background data allocations automatically.
+        }
+    }*/
+
+
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | ENSURE SCHEDULE EXISTS
+    |--------------------------------------------------------------------------
+    */
+
+    private function ensureScheduleExists($borrowerId, $period) 
+    {
+        // Force create if it doesn't exist, even for past dates
+        return ContributionSchedule::firstOrCreate(
+            ['borrower_id' => $borrowerId, 'period' => $period],
+            [
+                'chama_id' => Borrower::find($borrowerId)->chama_id,
+                'rule_id' => RuleService::forPeriod($period)?->id,
+                'expected_amount' => RuleService::forPeriod($period)?->monthly_contribution ?? 0,
+                'paid_amount' => 0,
+                'balance' => RuleService::forPeriod($period)?->monthly_contribution ?? 0,
+                'penalty' => 0,
+                'due_date' => Carbon::parse($period . '-01')->endOfMonth(),
+                'status' => 'pending',
+            ]
+        );
+    }
+        
+
+    /*
+    |--------------------------------------------------------------------------
+    | GENERATE FUTURE MONTH SCHEDULE
+    |--------------------------------------------------------------------------
+    */
+
+    private function generateFutureSchedule(
+        $borrowerId,
+        $period
+    )
+    {
+        $borrower = Borrower::findOrFail($borrowerId);
+
+        $rule = RuleService::forPeriod($period);
+
+        $expectedAmount =
+            $rule?->monthly_contribution ?? 0;
+
+        return ContributionSchedule::firstOrCreate(
+
+            [
+                'borrower_id' => $borrowerId,
+                'period' => $period,
+            ],
+
+            [
+                'chama_id' => $borrower->chama_id,
+
+                'rule_id' => $rule?->id,
+
+                'expected_amount' => $expectedAmount,
+
+                'paid_amount' => 0,
+
+                'balance' => $expectedAmount,
+
+                'penalty' => 0,
+
+                'due_date' => Carbon::parse(
+                    $period . '-01'
+                )->endOfMonth(),
+
+                'status' => 'pending',
+            ]
+        );
+    }
+
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | RECALCULATE SCHEDULE STATUS
+    |--------------------------------------------------------------------------
+    */
+
+    private function recalculateScheduleStatus($schedule)
+    {
+        /*
+        |--------------------------------------------------------------------------
+        | FULLY PAID
+        |--------------------------------------------------------------------------
+        */
+
+        if ($schedule->balance <= 0) {
+
+            $schedule->status = 'paid';
+
+            $schedule->balance = 0;
+
+            return;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | PARTIAL PAYMENT
+        |--------------------------------------------------------------------------
+        */
+
+        if ($schedule->paid_amount > 0) {
+
+            $schedule->status = 'partial';
+
+            return;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | OVERDUE
+        |--------------------------------------------------------------------------
+        */
+
+        if (
+            Carbon::parse($schedule->due_date)->isPast()
+        ) {
+
+            $schedule->status = 'overdue';
+
+            return;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | DEFAULT
+        |--------------------------------------------------------------------------
+        */
+
+        $schedule->status = 'pending';
+    }
+
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | PROCESS ARREARS
+    |--------------------------------------------------------------------------
+    */
+
+    /*public function processArrears()
+    {
+        $today = Carbon::today();
+
+        $overdues = ContributionSchedule::with('rule')
+            ->where(
+                'due_date',
+                '<',
+                $today
+            )
+            ->where(
+                'status',
+                '!=',
+                'paid'
+            )
+            ->get();
+
+        foreach ($overdues as $schedule) {
+
+            $schedule->status = 'overdue';
+
+            $schedule->penalty +=
+                $schedule->rule?->penalty_amount ?? 0;
+
+            $schedule->save();
+        }
+    }*/
+
+
+
+    public function processArrears()
+    {
+        $today = Carbon::today();
+
+        // Load schedules that are past due and unpaid
+        $overdues = ContributionSchedule::with('borrower', 'rule')
+            ->where('due_date', '<', $today)
+            ->where('status', '!=', 'paid')
+            ->get();
+
+        foreach ($overdues as $schedule) {
+            $borrower = $schedule->borrower;
+            $regDate = $borrower->registration_date ? Carbon::parse($borrower->registration_date) : $borrower->created_at;
+            
+            // 🚀 PROTECTION BLOCK: Skip charging penalties if the period belongs to a time before they registered
+            if ($schedule->period < $regDate->format('Y-m')) {
+                continue; 
+            }
+
+            $schedule->status = 'overdue';
+            $schedule->penalty += $schedule->rule?->penalty_amount ?? 0;
+            $schedule->save();
+        }
+    }
+
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | SHARES LEDGER
+    |--------------------------------------------------------------------------
+    *
+
+    public function postSharesLedger($contribution)
+    {
+        $lastBalance = ShareLedger::where(
+            'borrower_id',
+            $contribution->borrower_id
+        )
+        ->latest()
+        ->value('balance') ?? 0;
+
+        $newBalance =
+            $lastBalance
+            + $contribution->shares_amount;
+
+        ShareLedger::create([
+
+            'borrower_id' =>
+                $contribution->borrower_id,
+
+            'contribution_id' =>
+                $contribution->id,
+
+            'transaction_type' =>
+                'contribution',
+
+            'description' =>
+                'Monthly shares contribution',
+
+            'credit' =>
+                $contribution->shares_amount,
+
+            'debit' => 0,
+
+            'balance' =>
+                $newBalance,
+
+            'transaction_date' =>
+                $contribution->contribution_date,
+        ]);
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | POST INSURANCE LEDGER
+    |--------------------------------------------------------------------------
+    *
+
+    public function postInsuranceLedger($contribution)
+    {
+        $lastBalance = InsuranceLedger::where(
+            'borrower_id',
+            $contribution->borrower_id
+        )
+        ->latest()
+        ->value('balance') ?? 0;
+
+        $newBalance =
+            $lastBalance
+            + $contribution->insurance_amount;
+
+        InsuranceLedger::create([
+
+            'borrower_id' =>
+                $contribution->borrower_id,
+
+            'contribution_id' =>
+                $contribution->id,
+
+            'transaction_type' =>
+                'contribution',
+
+            'description' =>
+                'Insurance/Welfare contribution',
+
+            'credit' =>
+                $contribution->insurance_amount,
+
+            'debit' => 0,
+
+            'balance' =>
+                $newBalance,
+
+            'transaction_date' =>
+                $contribution->contribution_date,
+        ]);
+    }*/
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | DYNAMIC SHARES LEDGER POSTING
+    |--------------------------------------------------------------------------
+    *
+    public function postSharesLedger($contribution, $amount, $periodDate)
+    {
+        if ($amount <= 0) return;
+
+        $lastBalance = ShareLedger::where('borrower_id', $contribution->borrower_id)
+            ->latest('id') // Always order by ID to get the true last row
+            ->value('balance') ?? 0;
+
+        ShareLedger::create([
+            'borrower_id'      => $contribution->borrower_id,
+            'contribution_id'  => $contribution->id,
+            'transaction_type' => 'contribution',
+            'description'      => "Monthly shares contribution for period: " . Carbon::parse($periodDate)->format('Y-m'),
+            'credit'           => $amount,
+            'debit'            => 0,
+            'balance'          => $lastBalance + $amount,
+            'transaction_date' => $periodDate,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | DYNAMIC INSURANCE LEDGER POSTING
+    |--------------------------------------------------------------------------
+    *
+    public function postInsuranceLedger($contribution, $amount, $periodDate)
+    {
+        if ($amount <= 0) return;
+
+        $lastBalance = InsuranceLedger::where('borrower_id', $contribution->borrower_id)
+            ->latest('id')
+            ->value('balance') ?? 0;
+
+        InsuranceLedger::create([
+            'borrower_id'      => $contribution->borrower_id,
+            'contribution_id'  => $contribution->id,
+            'transaction_type' => 'contribution',
+            'description'      => "Insurance/Welfare contribution for period: " . Carbon::parse($periodDate)->format('Y-m'),
+            'credit'           => $amount,
+            'debit'            => 0,
+            'balance'          => $lastBalance + $amount,
+            'transaction_date' => $periodDate,
+        ]);
+    }*/
+
+
+        /*
+    |--------------------------------------------------------------------------
+    | DYNAMIC SHARES LEDGER POSTING (With Memory Running Balance Fix)
+    |--------------------------------------------------------------------------
+    */
+    public function postSharesLedger($contribution, $amount, $periodDate)
+    {
+        if ($amount <= 0) return;
+
+        // 🏆 THE FIX: Fetch the absolute latest balance row ordered by ID, 
+        // fallback to 0 if this is their first ever transaction entry.
+        $lastRow = ShareLedger::where('borrower_id', $contribution->borrower_id)
+            ->orderBy('id', 'desc')
+            ->first();
+            
+        $lastBalance = $lastRow ? $lastRow->balance : 0;
+
+        ShareLedger::create([
+            'borrower_id'      => $contribution->borrower_id,
+            'contribution_id'  => $contribution->id,
+            'transaction_type' => 'contribution',
+            'description'      => "Monthly shares contribution for period: " . \Carbon\Carbon::parse($periodDate)->format('Y-m'),
+            'credit'           => $amount,
+            'debit'            => 0,
+            'balance'          => round($lastBalance + $amount, 2), // Clean mathematical incrementation
+            'transaction_date' => $periodDate,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | DYNAMIC INSURANCE LEDGER POSTING (With Memory Running Balance Fix)
+    |--------------------------------------------------------------------------
+    */
+    public function postInsuranceLedger($contribution, $amount, $periodDate)
+    {
+        if ($amount <= 0) return;
+
+        // 🏆 THE FIX: Fetch the absolute latest balance row ordered strictly by ID
+        $lastRow = InsuranceLedger::where('borrower_id', $contribution->borrower_id)
+            ->orderBy('id', 'desc')
+            ->first();
+            
+        $lastBalance = $lastRow ? $lastRow->balance : 0;
+
+        InsuranceLedger::create([
+            'borrower_id'      => $contribution->borrower_id,
+            'contribution_id'  => $contribution->id,
+            'transaction_type' => 'contribution',
+            'description'      => "Insurance/Welfare contribution for period: " . \Carbon\Carbon::parse($periodDate)->format('Y-m'),
+            'credit'           => $amount,
+            'debit'            => 0,
+            'balance'          => round($lastBalance + $amount, 2), // Clean mathematical incrementation
+            'transaction_date' => $periodDate,
+        ]);
+    }
+
+
+
+}
+-e 
+--- END: app/Services/ContributionEngineService.php ---
+
+--- START: app/Services/LoanTimelineService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Loan;
+use App\Models\LoanHistory;
+
+class LoanTimelineService
+{
+    public static function record(
+        Loan $loan,
+        string $event,
+        ?string $description = null,
+        array $metadata = []
+    ) {
+        LoanHistory::create([
+            'loan_id' => $loan->id,
+            'user_id' => auth()->id(),
+            'event' => $event,
+            'description' => $description,
+            'metadata' => $metadata,
+        ]);
+    }
+}
+-e 
+--- END: app/Services/LoanTimelineService.php ---
+
+--- START: app/Services/ReportService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Borrower;
+use App\Models\Contribution;
+use App\Models\Loan;
+use App\Models\Repayment;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class ReportService
+{
+    /*public function getDashboardData(): array
+    {
+        return [
+            'members' => $this->memberMetrics(),
+            'loans' => $this->loanMetrics(),
+            'contributions' => $this->contributionMetrics(),
+            'portfolio' => $this->portfolioMetrics(),
+            'charts' => $this->chartMetrics(),
+            'risk' => $this->riskMetrics(),
+            'topDefaulters' => $this->topDefaulters(),
+            'highRiskBorrowers' => $this->highRiskBorrowers(),
+        ];
+    }*/
+
+    public function getDashboardData(): array
+{
+    return [
+
+        'members' => $this->memberMetrics(),
+
+        'loans' => $this->loanMetrics(),
+
+        'contributions' => $this->contributionMetrics(),
+
+        'portfolio' => $this->portfolioMetrics(),
+
+        'charts' => $this->chartMetrics(),
+
+        'risk' => $this->riskMetrics(),
+
+        'recentContributions' => Contribution::with('borrower')
+            ->latest()
+            ->take(10)
+            ->get(),
+
+        'topDefaulters' => $this->topDefaulters(),
+
+        'highRiskBorrowers' => $this->highRiskBorrowers(),
+    ];
+}
+
+    /* ---------------- MEMBERS ---------------- */
+
+    private function memberMetrics(): array
+    {
+        return [
+            'totalMembers' => Borrower::count(),
+        ];
+    }
+
+    /* ---------------- LOANS ---------------- */
+
+    private function loanMetrics(): array
+    {
+        $totalDisbursed = Loan::whereIn('loan_status', [
+            'active', 'ongoing', 'overdue', 'completed'
+        ])->sum('approved_amount');
+
+        $totalRepaid = Repayment::where('status', 'completed')->sum('amount');
+
+        $outstandingPortfolio = Loan::sum('outstanding_balance');
+
+        $totalOverdue = Loan::where('loan_status', 'overdue')
+            ->sum('outstanding_balance');
+
+        $recoveredFromOverdue = Repayment::where('status', 'completed')
+            ->whereHas('loan', function ($q) {
+                $q->where('loan_status', 'overdue');
+            })
+            ->sum('amount');
+
+        return [
+
+                'totalLoans' => Loan::count(),
+
+                'activeLoans' => Loan::whereIn('loan_status', ['active', 'ongoing'])->count(),
+
+                'completedLoans' => Loan::where('loan_status', 'completed')->count(),
+
+                'overdueLoans' => Loan::where('loan_status', 'overdue')->count(),
+
+                // 💰 Accounting truth
+                'outstandingPortfolio' => Loan::sum('outstanding_balance'),
+
+                // 💰 System snapshot (optional KPI)
+                'systemBalance' => Loan::sum('balance'),
+
+                'totalDisbursed' => $totalDisbursed,
+
+                'totalRepaid' => $totalRepaid,
+
+                'collectionRate' => $totalDisbursed > 0
+                    ? ($totalRepaid / $totalDisbursed) * 100
+                    : 0,
+
+                'recoveryRate' => $totalOverdue > 0
+                    ? ($recoveredFromOverdue / $totalOverdue) * 100
+                    : 0,
+
+                'outstandingPortfolio' => Loan::sum('outstanding_balance'),
+                'systemBalance' => Loan::sum('balance'),
+
+                'activePortfolio' => Loan::whereIn('loan_status', ['active', 'ongoing'])
+                    ->sum('outstanding_balance'),
+
+                'collectionEfficiency' => $totalDisbursed > 0
+                    ? ($totalRepaid / $totalDisbursed) * 100
+                    : 0,
+
+                'totalCollected' => $totalRepaid,
+
+                'portfolioAtRisk' => $totalOverdue,
+
+            ];
+    }
+
+    /* ---------------- CONTRIBUTIONS ---------------- */
+
+    private function contributionMetrics(): array
+    {
+        $thisMonth = Contribution::whereMonth('created_at', Carbon::now()->month)->sum('amount');
+
+        $lastMonth = Contribution::whereMonth('created_at', Carbon::now()->subMonth()->month)->sum('amount');
+
+        return [
+            'totalContributions' => Contribution::sum('amount'),
+            'thisMonthContributions' => $thisMonth,
+            'lastMonthContributions' => $lastMonth,
+
+            'growth' => $lastMonth > 0
+                ? (($thisMonth - $lastMonth) / $lastMonth) * 100
+                : 0,
+        ];
+    }
+
+    /* ---------------- PORTFOLIO ---------------- */
+
+    private function portfolioMetrics(): array
+    {
+        return [
+            'loanPortfolio' => [
+                'Applications' => Loan::applications()->count(),
+                'Review Queue' => Loan::reviewQueue()->count(),
+                'Active' => Loan::activeLoans()->count(),
+                'Overdue' => Loan::overdueLoans()->count(),
+                'Completed' => Loan::completedLoans()->count(),
+            ],
+        ];
+    }
+
+    /* ---------------- CHARTS ---------------- */
+
+    private function chartMetrics(): array
+    {
+        return [
+            'contributionTrend' => $this->contributionTrend(),
+            'disbursementTrend' => $this->disbursementTrend(),
+            'recoveryTrend' => $this->recoveryTrend(),
+        ];
+    }
+
+    private function contributionTrend()
+    {
+        return Contribution::select(
+            DB::raw("strftime('%Y-%m', created_at) as month"),
+            DB::raw("SUM(amount) as total")
+        )
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+    }
+
+    private function disbursementTrend()
+    {
+        return Loan::select(
+            DB::raw("strftime('%Y-%m', disbursed_at) as month"),
+            DB::raw("SUM(approved_amount) as total")
+        )
+            ->whereNotNull('disbursed_at')
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+    }
+
+    private function recoveryTrend()
+    {
+        return Repayment::select(
+            DB::raw("strftime('%Y-%m', payment_date) as month"),
+            DB::raw("SUM(amount) as total")
+        )
+            ->where('status', 'completed')
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+    }
+
+    /* ---------------- RISK ---------------- */
+
+    private function riskMetrics(): array
+    {
+        return [
+            'par30' => Loan::where('loan_status', 'overdue')
+                ->whereBetween('due_date', [now()->subDays(30), now()])
+                ->sum('outstanding_balance'),
+
+            'par60' => Loan::where('loan_status', 'overdue')
+                ->whereBetween('due_date', [now()->subDays(60), now()->subDays(31)])
+                ->sum('outstanding_balance'),
+
+            'par90' => Loan::where('loan_status', 'overdue')
+                ->where('due_date', '<=', now()->subDays(90))
+                ->sum('outstanding_balance'),
+
+            'portfolioAtRisk' => Loan::where('loan_status', 'overdue')
+                ->sum('outstanding_balance'),
+
+            'parPortfolio' => Loan::where('loan_status', 'overdue')
+                ->sum('outstanding_balance'),
+        ];
+    }
+
+    /* ---------------- DEFAULTERS ---------------- */
+
+    private function topDefaulters()
+    {
+        return Loan::with('borrower')
+            ->where('loan_status', 'overdue')
+            ->orderByDesc('outstanding_balance')
+            ->take(10)
+            ->get();
+    }
+
+    private function highRiskBorrowers()
+    {
+        return Loan::with('borrower')
+            ->where(function ($q) {
+                $q->where('loan_status', 'overdue')
+                  ->orWhere('credit_score', '<', 50);
+            })
+            ->orderBy('credit_score')
+            ->orderByDesc('outstanding_balance')
+            ->take(10)
+            ->get();
+    }
+}-e 
+--- END: app/Services/ReportService.php ---
+
+--- START: app/Services/CreditScoringEngineService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Borrower;
+use App\Models\Loan;
+use App\Models\ContributionSchedule;
+use App\Services\SettingService;
+use App\Services\RuleService;
+use Carbon\Carbon;
+
+class CreditScoringEngineService
+{
+    /**
+     * Compute an advanced, fully parameter-driven credit score for a member (0 to 100).
+     */
+    public function calculateScore($borrowerId)
+    {
+        $borrower = Borrower::findOrFail($borrowerId);
+
+        // Fetch dynamic UI system configurations
+        $killSwitchMonths = (int) SettingService::get('scoring_defaulter_kill_switch_months', 3);
+        $lookbackMonths = (int) SettingService::get('scoring_contribution_lookback_months', 12);
+        
+        $weightContributions = (float) SettingService::get('scoring_weight_contributions', 30) / 100;
+        $weightRepayments = (float) SettingService::get('scoring_weight_repayments', 50) / 100;
+        $weightMembershipAge = (float) SettingService::get('scoring_weight_membership_age', 20) / 100;
+
+        $baselineAnchor = (int) SettingService::get('scoring_baseline_score', 65);
+        $settlementReward = (int) SettingService::get('scoring_completed_loan_reward', 15);
+        $delinquencyPenalty = (int) SettingService::get('scoring_overdue_loan_penalty', 20);
+
+        $ageRewardPerMonth = (int) SettingService::get('scoring_membership_age_reward_per_month', 2);
+        $maxAgeRewardCap = (int) SettingService::get('scoring_membership_age_max_reward', 20);
+
+        /*
+        |--------------------------------------------------------------------------
+        | CRITICAL PARAMETER: THE OVERDUE KILL-SWITCH DEFAULTER GUARD
+        |--------------------------------------------------------------------------
+        */
+        $hasCriticalDefault = Loan::where('borrower_id', $borrowerId)
+            ->where('application_status', 'approved')
+            ->where('loan_status', 'overdue')
+            ->where('due_date', '<', now()->subMonths($killSwitchMonths))
+            ->exists();
+
+        if ($hasCriticalDefault) {
+            return 0; // Immediate hard kill-switch override (High Risk Blocker)
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 📊 METRIC A: SAVINGS & CONTRIBUTIONS CONSISTENCY (Weighted out of 100 points)
+        |--------------------------------------------------------------------------
+        */
+        $contributionScoreBase = 0;
+        $lookbackPeriodString = now()->subMonths($lookbackMonths)->format('Y-m');
+        
+        $schedules = ContributionSchedule::where('borrower_id', $borrowerId)
+            ->where('period', '>=', $lookbackPeriodString)
+            ->get();
+
+        if ($schedules->count() > 0) {
+            $paidMonths = $schedules->where('status', 'paid')->count();
+            $totalMonthsTracked = $schedules->count();
+            $contributionScoreBase = ($paidMonths / $totalMonthsTracked) * 100;
+        } else {
+            $contributionScoreBase = 50; // Stable initial middle ground baseline for new profiles
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 📊 METRIC B: LOAN REPAYMENT CONSISTENCY (ONLY ON DISBURSED/ACTIVE/COMPLETED)
+        |--------------------------------------------------------------------------
+        | 🚀 CRITICAL RULE MATCH: This ignores un-disbursed ('not_disbursed') loan applications
+        | and rejected items completely to protect core auditing history records.
+        |--------------------------------------------------------------------------
+        *
+        $repaymentScoreBase = $baselineAnchor;
+        
+        $eligibleServicingLoans = Loan::where('borrower_id', $borrowerId)
+            ->where('application_status', 'approved')
+            ->whereIn('loan_status', ['active', 'ongoing', 'overdue', 'completed']) // 🚀 ONLY DISBURSED OR REPAID
+            ->get();
+
+        if ($eligibleServicingLoans->count() > 0) {
+            $completedLoansCount = $eligibleServicingLoans->where('loan_status', 'completed')->count();
+            $overdueLoansCount = $eligibleServicingLoans->where('loan_status', 'overdue')->count();
+            
+            // Calculate repayment performance consistency ratios
+            $totalAmountPaid = \App\Models\Repayment::whereHas('loan', function($q) use ($borrowerId) {
+                    $q->where('borrower_id', $borrowerId)->where('application_status', 'approved');
+                })
+                ->where('payment_status', 'completed')
+                ->sum('amount');
+
+            $totalAmountExpected = $eligibleServicingLoans->sum('total_payable');
+            $repaymentRate = $totalAmountExpected > 0 ? ($totalAmountPaid / $totalAmountExpected) * 100 : 0;
+
+            // Apply incremental weights configured from settings UI
+            $repaymentScoreBase += ($completedLoansCount * $settlementReward);
+            $repaymentScoreBase += ($repaymentRate * 0.25); 
+
+            // Apply strict penalty deductions for active defaulting portfolios
+            if ($overdueLoansCount > 0) {
+                $repaymentScoreBase -= ($overdueLoansCount * $delinquencyPenalty);
+            }
+        } else {
+            $repaymentScoreBase = 70; // Trustworthy baseline score for first-time borrowers
+        }
+        
+        // Normalize repayment base out of 100 max points
+        $repaymentScoreBase = max(0, min(100, $repaymentScoreBase));*/
+
+        /*
+        |--------------------------------------------------------------------------
+        | 📊 METRIC B: LOAN REPAYMENT CONSISTENCY (WITH THIN-FILE FALLBACKS)
+        |--------------------------------------------------------------------------
+        */
+        // Fetch your new UI-managed fallback parameter score for thin files
+        $firstTimeBorrowerBase = (int) SettingService::get('scoring_first_time_borrower_score', 70);
+
+        $eligibleServicingLoans = Loan::where('borrower_id', $borrowerId)
+            ->where('application_status', 'approved')
+            ->whereIn('loan_status', ['active', 'ongoing', 'overdue', 'completed'])
+            ->get();
+
+        if ($eligibleServicingLoans->count() > 0) {
+            $repaymentScoreBase = $baselineAnchor;
+            $completedLoansCount = $eligibleServicingLoans->where('loan_status', 'completed')->count();
+            $overdueLoansCount = $eligibleServicingLoans->where('loan_status', 'overdue')->count();
+            
+            // Calculate repayment performance consistency ratios
+            $totalAmountPaid = \App\Models\Repayment::whereHas('loan', function($q) use ($borrowerId) {
+                    $q->where('borrower_id', $borrowerId)->where('application_status', 'approved');
+                })
+                ->where('payment_status', 'completed')
+                ->sum('amount');
+
+            $totalAmountExpected = $eligibleServicingLoans->sum('total_payable');
+            $repaymentRate = $totalAmountExpected > 0 ? ($totalAmountPaid / $totalAmountExpected) * 100 : 0;
+
+            // Apply incremental weights configured from settings UI
+            $repaymentScoreBase += ($completedLoansCount * $settlementReward);
+            $repaymentScoreBase += ($repaymentRate * 0.25); 
+
+            // Apply strict penalty deductions for active defaulting portfolios
+            if ($overdueLoansCount > 0) {
+                $repaymentScoreBase -= ($overdueLoansCount * $delinquencyPenalty);
+            }
+        } else {
+            // 🚀 THE THIN-FILE RESOLUTION: Assigns the neutral trust anchor if no prior credit exists
+            $repaymentScoreBase = $firstTimeBorrowerBase;
+        }
+        
+        // Normalize repayment base out of 100 max points
+        $repaymentScoreBase = max(0, min(100, $repaymentScoreBase));
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | 📊 METRIC C: CHRONOLOGICAL MEMBERSHIP AGE LOYALTY (Points Over Time)
+        |--------------------------------------------------------------------------
+        */
+        $registrationDate = $borrower->registration_date 
+            ? Carbon::parse($borrower->registration_date) 
+            : $borrower->created_at;
+
+        // Calculate months active inside the group directory
+        $monthsActive = max(1, $registrationDate->diffInMonths(Carbon::now()));
+        $ageScoreBase = min($maxAgeRewardCap, $monthsActive * $ageRewardPerMonth);
+        
+        // Normalize age base to an index score map out of 100 max points
+        $ageScoreBase = ($ageScoreBase / $maxAgeRewardCap) * 100;
+
+        /*
+        |--------------------------------------------------------------------------
+        | 🧠 FINAL CREDIT ENGINE SYNTHESIS: APPLY CORE COMPONENT WEIGHTS
+        |--------------------------------------------------------------------------
+        */
+        $finalScore = ($contributionScoreBase * $weightContributions) + 
+                      ($repaymentScoreBase * $weightRepayments) + 
+                      ($ageScoreBase * $weightMembershipAge);
+
+        return max(0, min(100, round($finalScore)));
+    }
+
+    /**
+     * Guardrail Checklist: Verify if member satisfies minimum contribution threshold count (Doesn't have to be recent).
+     */
+    public function hasMinimumContributions($borrowerId)
+    {
+        $minRequiredCount = (int) SettingService::get('scoring_min_contributions_threshold', 3);
+        
+        // 🚀 RESOLVES INTENTION: Counts ALL fully paid contribution schedules across lifetime history
+        $lifetimePaidContributionsCount = ContributionSchedule::where('borrower_id', $borrowerId)
+            ->where('status', 'paid')
+            ->count();
+
+        return $lifetimePaidContributionsCount >= $minRequiredCount;
+    }
+
+    /**
+     * Evaluate System Recommendation incorporating live active system rule multipliers.
+     */
+    public function getSystemRecommendation($borrowerId, $requestedAmount)
+    {
+        $borrower = Borrower::findOrFail($borrowerId);
+
+        // 1. LIQUIDITY FIREWALL VALVE
+        $currentReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+        if ($requestedAmount > $currentReserveBalance) {
+            return [
+                'score' => 0, 'recommendation' => 'auto_rejected',
+                'reason' => "Liquidity Lockout: Requested amount exceeds available Chama Loan Reserves. Available capital: KES " . number_format($currentReserveBalance, 2)
+            ];
+        }
+
+        // 2. LIFETIME PROBATION CHECK
+        if (!$this->hasMinimumContributions($borrowerId)) {
+            $minRequiredCount = SettingService::get('scoring_min_contributions_threshold', 3);
+            return [
+                'score' => 0, 'recommendation' => 'auto_rejected',
+                'reason' => "Membership probation active. New accounts must have at least {$minRequiredCount} total lifetime paid monthly contributions before borrowing."
+            ];
+        }
+
+        $score = $this->calculateScore($borrowerId);
+        
+        // 3. CONCURRENT INDEBTEDNESS CHECK
+        $hasRunningLoan = Loan::where('borrower_id', $borrowerId)->where('application_status', 'approved')->whereIn('loan_status', ['active', 'ongoing', 'overdue'])->exists();
+        if ($hasRunningLoan) {
+            return ['score' => $score, 'recommendation' => 'auto_rejected', 'reason' => 'Member has an active running loan account. Concurrent borrowing is prohibited.'];
+        }
+
+        // 4. LOAN SAVINGS MULTIPLIER LIMIT
+        $totalSharesSavings = \App\Models\ShareLedger::where('borrower_id', $borrowerId)->orderBy('id', 'desc')->value('balance') ?? 0;
+        $activeRule = \App\Services\RuleService::current();
+        $multiplierLimit = $activeRule ? (int) $activeRule->loan_multiplier : 3;
+        $maxEligibleAmount = $totalSharesSavings * $multiplierLimit;
+
+        if ($requestedAmount > $maxEligibleAmount) {
+            return [
+                'score' => $score, 'recommendation' => 'auto_rejected',
+                'reason' => "Requested amount exceeds maximum limit. Max limit is x{$multiplierLimit} your active savings equity balance (Limit: KES " . number_format($maxEligibleAmount, 2) . ")."
+            ];
+        }
+
+        /* 5. METRIC BOUNDARIES VERDICT
+        if ($score >= 75) {
+            return ['score' => $score, 'recommendation' => 'auto_approved', 'reason' => 'Excellent profile credentials. Automatically approved by scoring parameters.'];
+        } elseif ($score >= 50) {
+            return ['score' => $score, 'recommendation' => 'under_review', 'reason' => 'Fair credentials profile. Awaiting Treasurer physical review assessment.'];
+        } else {
+            return ['score' => $score, 'recommendation' => 'auto_rejected', 'reason' => 'Credit score falls below minimum risk tolerance parameters.'];
+        }*/
+
+        // 5. METRIC BOUNDARIES VERDICT (🚀 UPDATED FOR GLOBAL TOGGLE BYPASS)
+        $engineStatus = SettingService::get('scoring_engine_status', 'enabled');
+
+        if ($engineStatus === 'disabled') {
+            // If the board turned off scoring, auto-approve any application that passed probation and savings caps
+            return [
+                'score' => 100, // Pass out a perfect virtual trust score token
+                'recommendation' => 'auto_approved',
+                'reason' => 'Vetting Exemption Active: Credit risk score calculation bypassed successfully by Board Policy Directive rule parameters. Application authorized via alternative savings limits.'
+            ];
+        }
+
+        // If enabled, fall straight back onto your standard advanced scoring point matrix rules
+        if ($score >= 75) {
+            return ['score' => $score, 'recommendation' => 'auto_approved', 'reason' => 'Excellent profile credentials. Automatically approved by scoring parameters.'];
+        } elseif ($score >= 50) {
+            return ['score' => $score, 'recommendation' => 'under_review', 'reason' => 'Fair credentials profile. Awaiting Treasurer physical review assessment.'];
+        } else {
+            return ['score' => $score, 'recommendation' => 'auto_rejected', 'reason' => 'Credit score falls below minimum risk tolerance parameters.'];
+        }
+
+    }
+}
+
+-e 
+--- END: app/Services/CreditScoringEngineService.php ---
+
+--- START: app/Services/SettingService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
+
+class SettingService
+{
+    /*
+    |--------------------------------------------------------------------------
+    | CACHE TTL
+    |--------------------------------------------------------------------------
+    */
+
+    protected const CACHE_TTL = 3600;
+
+    /*
+    |--------------------------------------------------------------------------
+    | FALLBACK DEFAULTS
+    |--------------------------------------------------------------------------
+    |
+    | These are ONLY used if the setting does not exist in DB.
+    | Once admin changes values from Settings UI, DB values take over.
+    |
+    */
+
+    protected const DEFAULTS = [
+
+        // Contributions
+        'monthly_contribution' => 1300,
+        'shares_allocation' => 1000,
+        'insurance_allocation' => 300,
+
+        // Penalties
+        'penalty_amount' => 100,
+        'grace_days' => 5,
+
+        // Loans
+        'default_interest_rate' => 10,
+        'max_loan_multiplier' => 3,
+        'max_repayment_months' => 12,
+
+        // Receipts
+        'receipt_prefix' => 'RCPT',
+        'next_receipt_number' => 1001,
+
+        // Organization
+        'organization_name' => 'My Chama',
+        'organization_phone' => '0712345678',
+    ];
+
+    /*
+    |--------------------------------------------------------------------------
+    | GET SINGLE SETTING
+    |--------------------------------------------------------------------------
+    */
+
+    public static function get(string $key, $default = null)
+    {
+        return Cache::remember(
+            "setting_{$key}",
+            self::CACHE_TTL,
+            function () use ($key, $default) {
+
+                $setting = Setting::where('key', $key)->first();
+
+                if ($setting) {
+                    return $setting->value;
+                }
+
+                return $default;
+            }
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | SET SINGLE SETTING
+    |--------------------------------------------------------------------------
+    */
+
+    /*public static function set(string $key, $value): void
+    {
+        Setting::updateOrCreate(
+            ['key' => $key],
+            ['value' => $value]
+        );
+
+        Cache::forget("setting_{$key}");
+        Cache::forget('settings_all');
+    }*/
+
+    public static function set($key, $value)
+    {
+        Setting::updateOrCreate(
+            ['key' => $key],
+            ['value' => $value]
+        );
+
+        Cache::forget("setting_$key");
+
+        Cache::forget('settings_all');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | GET ALL SETTINGS
+    |--------------------------------------------------------------------------
+    */
+
+    public static function all()
+    {
+        return Cache::remember(
+            'settings_all',
+            self::CACHE_TTL,
+            fn() => Setting::all()->keyBy('key')
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CONTRIBUTIONS
+    |--------------------------------------------------------------------------
+    */
+
+    public static function monthlyContribution(): float
+    {
+        return (float) self::get(
+            'monthly_contribution',
+            self::DEFAULTS['monthly_contribution']
+        );
+    }
+
+    public static function sharesAllocation(): float
+    {
+        return (float) self::get(
+            'shares_allocation',
+            self::DEFAULTS['shares_allocation']
+        );
+    }
+
+    public static function insuranceAllocation(): float
+    {
+        return (float) self::get(
+            'insurance_allocation',
+            self::DEFAULTS['insurance_allocation']
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PENALTIES
+    |--------------------------------------------------------------------------
+    */
+
+    public static function penaltyAmount(): float
+    {
+        return (float) self::get(
+            'penalty_amount',
+            self::DEFAULTS['penalty_amount']
+        );
+    }
+
+    public static function graceDays(): int
+    {
+        return (int) self::get(
+            'grace_days',
+            self::DEFAULTS['grace_days']
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | LOANS
+    |--------------------------------------------------------------------------
+    */
+
+    public static function defaultInterestRate(): float
+    {
+        return (float) self::get(
+            'default_interest_rate',
+            self::DEFAULTS['default_interest_rate']
+        );
+    }
+
+    public static function maxLoanMultiplier(): float
+    {
+        return (float) self::get(
+            'max_loan_multiplier',
+            self::DEFAULTS['max_loan_multiplier']
+        );
+    }
+
+    public static function maxRepaymentMonths(): int
+    {
+        return (int) self::get(
+            'max_repayment_months',
+            self::DEFAULTS['max_repayment_months']
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RECEIPTS
+    |--------------------------------------------------------------------------
+    */
+
+    public static function receiptPrefix(): string
+    {
+        return (string) self::get(
+            'receipt_prefix',
+            self::DEFAULTS['receipt_prefix']
+        );
+    }
+
+    public static function nextReceiptNumber(): int
+    {
+        return (int) self::get(
+            'next_receipt_number',
+            self::DEFAULTS['next_receipt_number']
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | ORGANIZATION
+    |--------------------------------------------------------------------------
+    */
+
+    public static function organizationName(): string
+    {
+        return (string) self::get(
+            'organization_name',
+            self::DEFAULTS['organization_name']
+        );
+    }
+
+    public static function organizationPhone(): string
+    {
+        return (string) self::get(
+            'organization_phone',
+            self::DEFAULTS['organization_phone']
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RECEIPT NUMBER GENERATOR
+    |--------------------------------------------------------------------------
+    */
+
+    public static function generateReceiptNumber(): string
+    {
+        $prefix = self::receiptPrefix();
+
+        $number = self::nextReceiptNumber();
+
+        self::set(
+            'next_receipt_number',
+            $number + 1
+        );
+
+        return $prefix . '-' . str_pad(
+            $number,
+            6,
+            '0',
+            STR_PAD_LEFT
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CACHE
+    |--------------------------------------------------------------------------
+    */
+
+    public static function clearCache(): void
+    {
+        Cache::flush();
+    }
+}-e 
+--- END: app/Services/SettingService.php ---
+
+--- START: app/Services/AuditService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\AuditLog;
+
+class AuditService
+{
+    public static function log(
+        string $action,
+        $model,
+        ?array $oldValues = [],
+        ?array $newValues = [],
+        ?string $description = null
+    ) {
+        AuditLog::create([
+            'user_id' => auth()->id(),
+            'action' => $action,
+            'entity_type' => class_basename($model),
+            'entity_id' => $model->id,
+            'description' => $description,
+            'old_values' => $oldValues,
+            'new_values' => $newValues,
+            'ip_address' => request()->ip(),
+        ]);
+    }
+}
+-e 
+--- END: app/Services/AuditService.php ---
+
+--- START: app/Services/AuditTrailService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\CentralAuditLog;
+use Illuminate\Support\Facades\Auth;
+
+class AuditTrailService
+{
+    /**
+     * 🏁 THE RECONCILIATION GATEKEEPER PIPELINE
+     * Records any incoming activity log into its proper system stream category [source: 2].
+     */
+    public static function log(
+        string $category, 
+        string $actionSlug, 
+        string $description, 
+        $model = null, 
+        ?array $before = null, 
+        ?array $after = null
+    ): void {
+        $user = Auth::user();
+
+        // Enforce strict category checks to eliminate schema drift bugs [source: 2]
+        $category = in_array(strtolower($category), ['financial', 'system']) ? strtolower($category) : 'system';
+
+        CentralAuditLog::create([
+            'log_category'     => $category,
+            'user_id'          => Auth::id(),
+            'operator_name'    => $user ? $user->name : 'System Scheduler Cron',
+            'operator_email'   => $user ? $user->email : 'scheduler@chama.test',
+            'action_slug'      => $actionSlug,
+            'auditable_type'   => $model ? get_class($model) : null,
+            'auditable_id'     => $model ? $model->id : null,
+            'description_memo' => $description,
+            'before_state'     => $before,
+            'after_state'      => $after,
+            'ip_address'       => request()->ip() ?? '127.0.0.1',
+            'user_agent'       => request()->userAgent()
+        ]);
+    }
+}
+
+-e 
+--- END: app/Services/AuditTrailService.php ---
+
+--- START: app/Services/Reports/RiskReportService.php ---
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\Loan;
+use App\Models\Repayment;
+use App\Models\Borrower;
+
+class RiskReportService
+{
+    public function metrics(): array
+    {
+        $parPortfolio = Loan::where(
+            'loan_status',
+            'overdue'
+        )->sum('outstanding_balance');
+
+        $recoveredFromOverdue = Repayment::where(
+            'status',
+            'completed'
+        )
+        ->whereHas('loan', fn ($q) =>
+            $q->where('loan_status', 'overdue')
+        )
+        ->sum('amount');
+        
+
+        $recoveryRate = $parPortfolio > 0
+            ? ($recoveredFromOverdue / $parPortfolio) * 100
+            : 0;
+
+        return [
+            'parPortfolio' => $parPortfolio,
+            'recoveryRate' => $recoveryRate,
+            'topDefaulters' => $this->topDefaulters(),
+            'highRiskBorrowers' => $this->highRiskBorrowers(),
+            'portfolioAtRisk' => $parPortfolio,
+        ];
+    }
+
+    /*public function topDefaulters()
+    {
+        return Loan::with('borrower')
+            ->where('loan_status', 'overdue')
+            ->orderByDesc('outstanding_balance')
+            ->take(10)
+            ->get();
+    }*/
+
+    private function topDefaulters()
+    {
+        return \App\Models\Loan::with('borrower')
+            ->where('loan_status', 'overdue')
+            ->orderByDesc('outstanding_balance')
+            ->take(10)
+            ->get();
+    }
+
+    /*public function highRiskBorrowers()
+    {
+        return Borrower::withCount([
+                'loans as overdue_loans_count' => function ($q) {
+                    $q->where('loan_status', 'overdue');
+                }
+            ])
+            ->having('overdue_loans_count', '>', 0)
+            ->orderByDesc('overdue_loans_count')
+            ->take(10)
+            ->get();
+    }*/
+
+    public function highRiskBorrowers()
+    {
+        return \App\Models\Borrower::withCount([
+            'loans as overdue_loans_count' => function ($q) {
+                $q->where('loan_status', 'overdue');
+            }
+        ])
+        ->where('overdue_loans_count', '>', 0) // ✅ FIX HERE
+        ->orderByDesc('overdue_loans_count')
+        ->take(10)
+        ->get();
+    }
+
+    /*public function highRiskBorrowers()
+    {
+        return \App\Models\Borrower::select('borrowers.*')
+            ->selectSub(function ($q) {
+                $q->from('loans')
+                    ->selectRaw('COUNT(*)')
+                    ->whereColumn('loans.borrower_id', 'borrowers.id')
+                    ->where('loan_status', 'overdue');
+            }, 'overdue_loans_count')
+            ->having('overdue_loans_count', '>', 0)
+            ->orderByDesc('overdue_loans_count')
+            ->take(10)
+            ->get();
+    }*/
+}-e 
+--- END: app/Services/Reports/RiskReportService.php ---
+
+--- START: app/Services/Reports/ContributionReportService.php ---
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\Contribution;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class ContributionReportService
+{
+    public function metrics(): array
+    {
+        $thisMonth = Contribution::whereMonth(
+            'created_at',
+            now()->month
+        )->sum('amount');
+
+        $lastMonth = Contribution::whereMonth(
+            'created_at',
+            now()->subMonth()->month
+        )->sum('amount');
+
+        return [
+            
+            'totalContributions' => Contribution::sum('amount'),
+
+            'thisMonthContributions' => $thisMonth,
+
+            'lastMonthContributions' => $lastMonth,
+
+            'growth' => $lastMonth > 0
+                ? (($thisMonth - $lastMonth) / $lastMonth) * 100
+                : 0,
+
+            'recentContributions' => Contribution::with('borrower')
+                ->latest()
+                ->limit(10)
+                ->get(),
+        ];
+    }
+
+    public function trend()
+    {
+        return Contribution::select(
+                DB::raw("strftime('%Y-%m', created_at) as month"),
+                DB::raw("SUM(amount) as total")
+            )
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+    }
+}-e 
+--- END: app/Services/Reports/ContributionReportService.php ---
+
+--- START: app/Services/Reports/DashboardReportAggregator.php ---
+<?php 
+
+namespace App\Services\Reports;
+
+class DashboardReportAggregator
+{
+    public function __construct(
+        private LoanReportService $loans,
+        private ContributionReportService $contributions,
+        private RiskReportService $risk,
+        private PortfolioReportService $portfolio
+    ) {}
+
+
+    /*public function dashboard(): array
+    {
+        return [
+
+            'members' => [
+                'totalMembers' => \App\Models\Borrower::count(),
+            ],
+
+            'loans' => $this->loans->metrics(),
+
+            'contributions' => $this->contributions->metrics(),
+
+            'risk' => $this->risk->metrics(),
+
+            // FIXED (IMPORTANT)
+            'loanPortfolio' => $this->portfolio->loanPortfolio(),
+
+            'charts' => [
+                'contributionTrend' => $this->contributions->trend(),
+                'disbursementTrend' => $this->loans->disbursementTrend(),
+                'recoveryTrend' => $this->loans->recoveryTrend(),
+            ],
+        ];
+    }*/
+
+    public function dashboard(): array
+    {
+        return [
+            'members' => [
+                'totalMembers' => \App\Models\Borrower::count(),
+            ],
+
+            'loans' => array_merge([
+                'totalDisbursed' => 0,
+                'totalCollected' => 0,
+                'collectionRate' => 0,
+                'collectionEfficiency' => 0,
+                'recoveryRate' => 0,
+                'activePortfolio' => 0,
+            ], $this->loans->metrics()),
+
+            'contributions' => array_merge([
+                'totalContributions' => 0,
+                'thisMonthContributions' => 0,
+                'lastMonthContributions' => 0,
+            ], $this->contributions->metrics()),
+
+            'risk' => array_merge([
+                'parPortfolio' => 0,
+                'portfolioAtRisk' => 0,
+                'recoveryRate' => 0,
+            ], $this->risk->metrics()),
+
+            'portfolio' => $this->portfolio->metrics(),
+
+            'charts' => [
+                'contributionTrend' => $this->contributions->trend() ?? collect(),
+                'disbursementTrend' => $this->loans->disbursementTrend() ?? collect(),
+                'recoveryTrend' => $this->loans->recoveryTrend() ?? collect(),
+            ],
+        ];
+    }
+
+    private function safeCollection($data): \Illuminate\Support\Collection
+    {
+        if ($data instanceof \Illuminate\Support\Collection) {
+            return $data;
+        }
+
+        if (is_array($data)) {
+            return collect($data);
+        }
+
+        return collect();
+    }
+    
+}
+-e 
+--- END: app/Services/Reports/DashboardReportAggregator.php ---
+
+--- START: app/Services/Reports/ReportService.php ---
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\Borrower;
+use App\Models\Loan;
+use App\Models\Contribution;
+use App\Models\Repayment;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class ReportService
+{
+    public function getDashboardData(): array
+    {
+        return array_merge(
+
+            $this->memberMetrics(),
+
+            $this->loanMetrics(),
+
+            $this->contributionMetrics(),
+
+            $this->portfolioMetrics(),
+
+            $this->riskMetrics(),
+
+            $this->trendMetrics()
+
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | MEMBER METRICS
+    |--------------------------------------------------------------------------
+    */
+
+    private function memberMetrics(): array
+    {
+        return [
+
+            'totalMembers' => Borrower::count(),
+
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | LOAN METRICS
+    |--------------------------------------------------------------------------
+    */
+
+    private function loanMetrics(): array
+    {
+        return [
+
+            'totalLoans' =>
+                Loan::count(),
+
+            'activeLoans' =>
+                Loan::where('loan_status', 'active')
+                    ->count(),
+
+            'paidLoans' =>
+                Loan::where('loan_status', 'completed')
+                    ->count(),
+
+            'overdueLoans' =>
+                Loan::where('loan_status', 'overdue')
+                    ->count(),
+
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CONTRIBUTIONS
+    |--------------------------------------------------------------------------
+    */
+
+    private function contributionMetrics(): array
+    {
+        $thisMonth = Contribution::whereMonth(
+            'created_at',
+            now()->month
+        )->sum('amount');
+
+        $lastMonth = Contribution::whereMonth(
+            'created_at',
+            now()->copy()->subMonth()->month
+        )->sum('amount');
+
+        return [
+
+            'totalContributions' =>
+                Contribution::sum('amount'),
+
+            'thisMonthContributions' =>
+                $thisMonth,
+
+            'lastMonthContributions' =>
+                $lastMonth,
+
+            'contributionGrowth' =>
+                $lastMonth > 0
+                    ? (($thisMonth - $lastMonth) / $lastMonth) * 100
+                    : 0,
+
+            'recentContributions' =>
+                Contribution::with('borrower')
+                    ->latest()
+                    ->take(10)
+                    ->get(),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PORTFOLIO METRICS
+    |--------------------------------------------------------------------------
+    */
+
+    private function portfolioMetrics(): array
+    {
+        $totalRepaid =
+            Repayment::where('status', 'completed')
+                ->sum('amount');
+
+        $totalDisbursed =
+            Loan::whereIn('loan_status', [
+                'active',
+                'ongoing',
+                'overdue',
+                'completed'
+            ])->sum('approved_amount');
+
+        $outstandingPortfolio =
+            Loan::sum('outstanding_balance');
+
+        return [
+
+            'totalDisbursed' =>
+                $totalDisbursed,
+
+            'totalRepaid' =>
+                $totalRepaid,
+
+            'outstandingPortfolio' =>
+                $outstandingPortfolio,
+
+            'collectionRate' =>
+                $totalDisbursed > 0
+                    ? ($totalRepaid / $totalDisbursed) * 100
+                    : 0,
+
+            'loanPortfolio' => [
+
+                'Applications' =>
+                    Loan::applications()->count(),
+
+                'Review Queue' =>
+                    Loan::reviewQueue()->count(),
+
+                'Active' =>
+                    Loan::activeLoans()->count(),
+
+                'Overdue' =>
+                    Loan::overdueLoans()->count(),
+
+                'Completed' =>
+                    Loan::completedLoans()->count(),
+            ],
+
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RISK METRICS
+    |--------------------------------------------------------------------------
+    */
+
+    private function riskMetrics(): array
+    {
+        $totalOverdue =
+            Loan::where('loan_status', 'overdue')
+                ->sum('outstanding_balance');
+
+        $recoveredFromOverdue =
+            Repayment::where('status', 'completed')
+                ->whereHas('loan', function ($q) {
+
+                    $q->where(
+                        'loan_status',
+                        'overdue'
+                    );
+                })
+                ->sum('amount');
+
+        return [
+
+            'portfolioAtRisk' =>
+                $totalOverdue,
+
+            'recoveryRate' =>
+                $totalOverdue > 0
+                    ? ($recoveredFromOverdue / $totalOverdue) * 100
+                    : 0,
+
+            'par30' =>
+                Loan::where('loan_status', 'overdue')
+                    ->whereBetween('due_date', [
+                        now()->subDays(30),
+                        now()
+                    ])
+                    ->sum('outstanding_balance'),
+
+            'par60' =>
+                Loan::where('loan_status', 'overdue')
+                    ->whereBetween('due_date', [
+                        now()->subDays(60),
+                        now()->subDays(31)
+                    ])
+                    ->sum('outstanding_balance'),
+
+            'par90' =>
+                Loan::where('loan_status', 'overdue')
+                    ->where(
+                        'due_date',
+                        '<=',
+                        now()->subDays(90)
+                    )
+                    ->sum('outstanding_balance'),
+
+            'topDefaulters' =>
+                Loan::with('borrower')
+                    ->where('loan_status', 'overdue')
+                    ->orderByDesc('outstanding_balance')
+                    ->take(10)
+                    ->get(),
+
+            'highRiskBorrowers' =>
+                Loan::with('borrower')
+                    ->where(function ($q) {
+
+                        $q->where(
+                            'loan_status',
+                            'overdue'
+                        )
+                        ->orWhere(
+                            'credit_score',
+                            '<',
+                            50
+                        );
+                    })
+                    ->orderBy('credit_score')
+                    ->orderByDesc('outstanding_balance')
+                    ->take(10)
+                    ->get(),
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | TREND METRICS
+    |--------------------------------------------------------------------------
+    */
+
+    private function trendMetrics(): array
+    {
+        return [
+
+            'contributionTrend' =>
+                Contribution::select(
+                    DB::raw(
+                        "strftime('%Y-%m', created_at) as month"
+                    ),
+                    DB::raw(
+                        "SUM(amount) as total"
+                    )
+                )
+                ->groupBy('month')
+                ->orderBy('month')
+                ->get(),
+
+            'disbursementTrend' =>
+                Loan::select(
+                    DB::raw(
+                        "strftime('%Y-%m', disbursed_at) as month"
+                    ),
+                    DB::raw(
+                        "SUM(approved_amount) as total"
+                    )
+                )
+                ->whereNotNull('disbursed_at')
+                ->groupBy('month')
+                ->orderBy('month')
+                ->get(),
+
+            'recoveryTrend' =>
+                Repayment::select(
+                    DB::raw(
+                        "strftime('%Y-%m', payment_date) as month"
+                    ),
+                    DB::raw(
+                        "SUM(amount) as total"
+                    )
+                )
+                ->where('status', 'completed')
+                ->groupBy('month')
+                ->orderBy('month')
+                ->get(),
+        ];
+    }
+}
+-e 
+--- END: app/Services/Reports/ReportService.php ---
+
+--- START: app/Services/Reports/LoanReportService.php ---
+<?php 
+
+namespace App\Services\Reports;
+
+use App\Models\Loan;
+use App\Models\Repayment;
+
+class LoanReportService
+{
+    public function metrics(): array
+    {
+        $totalDisbursed = Loan::whereIn('loan_status', [
+            'active',
+            'ongoing',
+            'overdue',
+            'completed'
+        ])->sum('approved_amount');
+
+        $totalRepaid = Repayment::where(
+            'status',
+            'completed'
+        )->sum('amount');
+
+        $activePortfolio = Loan::whereIn(
+            'loan_status',
+            ['active', 'ongoing']
+        )->sum('outstanding_balance');
+
+        $outstandingPortfolio = Loan::sum(
+            'outstanding_balance'
+        );
+
+        $systemBalance = Loan::sum(
+            'balance'
+        );
+
+        return [
+
+            'totalLoans' => Loan::count(),
+
+            'activeLoans' => Loan::whereIn(
+                'loan_status',
+                ['active', 'ongoing']
+            )->count(),
+
+            'completedLoans' => Loan::where(
+                'loan_status',
+                'completed'
+            )->count(),
+
+            'overdueLoans' => Loan::where(
+                'loan_status',
+                'overdue'
+            )->count(),
+
+            'totalDisbursed' => $totalDisbursed,
+
+            'totalCollected' => $totalRepaid,
+
+            'totalRepaid' => $totalRepaid,
+
+            'collectionRate' => $totalDisbursed > 0
+                ? ($totalRepaid / $totalDisbursed) * 100
+                : 0,
+
+            'collectionEfficiency' => $totalDisbursed > 0
+                ? ($totalRepaid / $totalDisbursed) * 100
+                : 0,
+
+            'activePortfolio' => $activePortfolio,
+
+            'outstandingPortfolio' => $outstandingPortfolio,
+
+            'systemBalance' => $systemBalance,
+        ];
+    }
+
+    public function disbursementTrend()
+    {
+        return Loan::selectRaw("
+                strftime('%Y-%m', created_at) as month,
+                SUM(approved_amount) as total
+            ")
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+    }
+
+
+    public function recoveryTrend()
+    {
+        return Repayment::selectRaw("
+            strftime('%Y-%m', created_at) as month,
+            SUM(amount) as total
+        ")
+            ->where('status', 'completed')
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+    }
+}
+-e 
+--- END: app/Services/Reports/LoanReportService.php ---
+
+--- START: app/Services/Reports/PortfolioReportService.php ---
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\Loan;
+
+class PortfolioReportService
+{
+    public function metrics(): array
+    {
+        return [
+            'loanPortfolio' => $this->loanPortfolio(),
+        ];
+    }
+
+    public function loanPortfolio(): array
+    {
+        return [
+            'Applications' => Loan::applications()->count(),
+            'Review Queue' => Loan::reviewQueue()->count(),
+            'Active' => Loan::activeLoans()->count(),
+            'Overdue' => Loan::overdueLoans()->count(),
+            'Completed' => Loan::completedLoans()->count(),
+        ];
+    }
+}
+-e 
+--- END: app/Services/Reports/PortfolioReportService.php ---
+
+--- START: app/Services/RuleService.php ---
+<?php
+
+namespace App\Services;
+
+use App\Models\SystemRule;
+use Carbon\Carbon;
+
+class RuleService
+{
+    /*public static function current()
+    {
+        return SystemRule::where(
+                'effective_from',
+                '<=',
+                now()->toDateString()
+            )
+            ->where('active', true)
+            ->orderByDesc('effective_from')
+            ->first();
+    }*/
+
+    public static function current()
+    {
+        return SystemRule::where('effective_from', '<=', now()->toDateString())
+            ->where('active', true)
+            ->orderByDesc('effective_from')
+            ->first();
+    }
+
+    /*public static function forPeriod(
+    string $period
+    )
+    {
+        $date = Carbon::parse(
+            $period . '-01'
+        );
+
+        $rule = SystemRule::where(
+                'effective_from',
+                '<=',
+                $date->toDateString()
+            )
+            ->where('active', true)
+            ->orderByDesc('effective_from')
+            ->first();
+
+        if ($rule) {
+            return $rule;
+        }
+
+        return SystemRule::where('active', true)
+            ->orderBy('effective_from')
+            ->first();
+    }*/
+
+    public static function forPeriod(string $period)
+    {
+        $date = Carbon::parse($period . '-01');
+
+        $rule = SystemRule::where('effective_from', '<=', $date->toDateString())
+            ->orderByDesc('effective_from')
+            ->first();
+
+        if ($rule) {
+            return $rule;
+        }
+
+        // Fallback to absolute oldest rule if date is way back
+        return SystemRule::orderBy('effective_from')->first(); 
+    }
+
+    
+
+    /*public static function ruleForContributionDate(
+        string $date
+    ) {
+        return SystemRule::where(
+            'effective_from',
+            '<=',
+            $date
+        )
+            ->where('active', true)
+            ->orderByDesc('effective_from')
+            ->first();
+    }*/
+
+    public static function ruleForContributionDate(string $date) 
+    {
+        return SystemRule::where('effective_from', '<=', $date)
+            ->orderByDesc('effective_from')
+            ->first();
+    }
+
+
+
+    
+    public static function monthlyContribution(
+        string $period = null
+    ) {
+        $rule = $period
+            ? self::forPeriod($period)
+            : self::current();
+
+        return $rule?->monthly_contribution ?? 0;
+    }
+
+
+    public static function sharesAllocation(
+        string $period = null
+    ) {
+        $rule = $period
+            ? self::forPeriod($period)
+            : self::current();
+
+        return $rule?->shares_allocation ?? 0;
+    }
+
+    public static function insuranceAllocation(
+        string $period = null
+    ) {
+        $rule = $period
+            ? self::forPeriod($period)
+            : self::current();
+
+        return $rule?->insurance_allocation ?? 0;
+    }
+
+    public static function penaltyAmount(
+        string $period = null
+    ) {
+        $rule = $period
+            ? self::forPeriod($period)
+            : self::current();
+
+        return $rule?->penalty_amount ?? 100;
+    }
+
+    public static function interestRate(
+        string $period = null
+    ) {
+        $rule = $period
+            ? self::forPeriod($period)
+            : self::current();
+
+        return $rule?->interest_rate ?? 10;
+    }
+}
+-e 
+--- END: app/Services/RuleService.php ---
+

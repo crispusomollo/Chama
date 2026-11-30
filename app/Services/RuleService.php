@@ -7,7 +7,7 @@ use Carbon\Carbon;
 
 class RuleService
 {
-    public static function current()
+    /*public static function current()
     {
         return SystemRule::where(
                 'effective_from',
@@ -17,26 +17,17 @@ class RuleService
             ->where('active', true)
             ->orderByDesc('effective_from')
             ->first();
-    }
+    }*/
 
-    /*public static function forPeriod(
-        string $period
-    ) {
-        $date = Carbon::parse(
-            $period . '-01'
-        );
-
-        return SystemRule::where(
-                'effective_from',
-                '<=',
-                $date->toDateString()
-            )
+    public static function current()
+    {
+        return SystemRule::where('effective_from', '<=', now()->toDateString())
             ->where('active', true)
             ->orderByDesc('effective_from')
             ->first();
-    }*/
+    }
 
-    public static function forPeriod(
+    /*public static function forPeriod(
     string $period
     )
     {
@@ -60,19 +51,27 @@ class RuleService
         return SystemRule::where('active', true)
             ->orderBy('effective_from')
             ->first();
-    }
-
-    /*public static function ruleForContributionDate(
-        string $date
-    )
-    {
-        $period = Carbon::parse($date)
-            ->format('Y-m');
-
-        return self::forPeriod($period);
     }*/
 
-    public static function ruleForContributionDate(
+    public static function forPeriod(string $period)
+    {
+        $date = Carbon::parse($period . '-01');
+
+        $rule = SystemRule::where('effective_from', '<=', $date->toDateString())
+            ->orderByDesc('effective_from')
+            ->first();
+
+        if ($rule) {
+            return $rule;
+        }
+
+        // Fallback to absolute oldest rule if date is way back
+        return SystemRule::orderBy('effective_from')->first(); 
+    }
+
+    
+
+    /*public static function ruleForContributionDate(
         string $date
     ) {
         return SystemRule::where(
@@ -83,8 +82,18 @@ class RuleService
             ->where('active', true)
             ->orderByDesc('effective_from')
             ->first();
+    }*/
+
+    public static function ruleForContributionDate(string $date) 
+    {
+        return SystemRule::where('effective_from', '<=', $date)
+            ->orderByDesc('effective_from')
+            ->first();
     }
 
+
+
+    
     public static function monthlyContribution(
         string $period = null
     ) {
