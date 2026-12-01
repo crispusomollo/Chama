@@ -265,7 +265,7 @@ class WelfareClaimController extends Controller
             // ⚖️ MASTER DOUBLE-ENTRY INTEGRATION: DEDUCT CASH FROM LOAN_RESERVES
             // ==========================================================================
             // This physically records the cash withdrawal from your vault reserves till [source: 2]
-            $lastVaultReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+            /*$lastVaultReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
             
             \DB::table('loan_reserves')->insert([
                 'loan_id'          => null,
@@ -279,8 +279,44 @@ class WelfareClaimController extends Controller
                 'user_id'          => \Auth::id() ?? 1,
                 'created_at'       => now(),
                 'updated_at'       => now()
-            ]);
+            ]);*/
 
+            /* ⚖️ MASTER DOUBLE-ENTRY INTEGRATION: DEDUCT CASH FROM CENTRAL VAULT
+            $lastCentralVaultBalance = round(
+                \DB::table('loan_reserves')->where('vault', 'central_vault')->sum('credit')
+                - \DB::table('loan_reserves')->where('vault', 'central_vault')->sum('debit'),
+                2
+            );
+            
+            \DB::table('loan_reserves')->insert([
+                'vault'            => 'central_vault',
+                'loan_id'          => null,
+                'repayment_id'     => null,
+                'type'             => 'drawdown',
+                'transaction_code' => 'WELFARE-PAY-' . $claim->id . '-' . date('Ymd'),
+                'description'      => "🔴 OPERATIONAL OUTFLOW: Disbursed approved welfare claim emergency social protection cash to member [" . ($claim->member ? $claim->member->firstname . ' ' . $claim->member->lastname : 'Member') . "].",
+                'debit'            => $approvedAmount,
+                'credit'           => 0,
+                'balance'          => round($lastCentralVaultBalance - $approvedAmount, 2),
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);*/
+
+            // ⚖️ MASTER DOUBLE-ENTRY INTEGRATION: DEDUCT CASH FROM CENTRAL VAULT
+            $lastCentralVaultBalance = \DB::table('central_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+            
+            \DB::table('central_vault_ledgers')->insert([
+                'type'             => 'welfare_payout',
+                'transaction_code' => 'WELFARE-PAY-' . $claim->id . '-' . date('Ymd'),
+                'description'      => "🔴 WELFARE PAYOUT: Disbursed approved welfare claim to member [" . ($claim->member ? $claim->member->firstname . ' ' . $claim->member->lastname : 'Member') . "].",
+                'debit'            => $approvedAmount,
+                'credit'           => 0,
+                'balance'          => round($lastCentralVaultBalance - $approvedAmount, 2),
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
 
             // Determine if we should throw an alternative adjustment narrative description
             if ($isAdjusted) {

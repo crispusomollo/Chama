@@ -6,7 +6,7 @@ use Illuminate\Console\Command;
 use App\Models\Loan;
 use Carbon\Carbon;
 
-class ApplyOverdueLoanPenalties extends Command
+/*class ApplyOverdueLoanPenalties extends Command
 {
     protected $signature = 'chama:apply-penalties';
     protected $description = 'Automatically sweeps active credit books and appends fine penalties to overdue installment profiles at midnight.';
@@ -33,6 +33,18 @@ class ApplyOverdueLoanPenalties extends Command
         }
 
         $this->info('🚀 Overdue credit sweep complete. Penalties appended to ledger tracks.');
+    }
+}*/
+
+class ApplyOverdueLoanPenalties extends Command
+{
+    protected $signature = 'chama:apply-penalties';
+    protected $description = 'Automatically sweeps active credit books and appends recurring monthly percentage penalties to overdue loans.';
+
+    public function handle()
+    {
+        Loan::processOverdues();
+        $this->info('🚀 Overdue credit sweep complete. Recurring monthly penalties applied.');
     }
 }
 

@@ -112,60 +112,24 @@
         </div>
 
         <!-- 🔥 INTEGRATED YOUR PREFERRED TABLE FRAMEWORK COMPONENT HERE -->
-        <x-chama-table :headers="['Payment Date', 'Amount Recovered', 'Receipt Reference', 'Collection Method', 'Internal Notes', 'System Log Timeline', 'Actions']">
+                <x-chama-table :headers="['Payment Date', 'Total Paid', 'Principal', 'Interest', 'Fines', 'Method', 'Receipt Ref', 'Actions']">
             @forelse($repayments as $repayment)
                 <tr class="hover:bg-gray-50/50 transition">
-                    
-                    {{-- PAYMENT DATE --}}
-                    <td class="p-3.5 text-xs font-mono font-bold text-gray-800">
-                        {{ $repayment->payment_date }}
-                    </td>
-
-                    {{-- AMOUNT RECOVERED --}}
-                    <td class="p-3.5 font-black text-green-700 text-xs">
-                        KES {{ number_format($repayment->amount, 2) }}
-                    </td>
-
-                    {{-- RECEIPT NO --}}
-                    <td class="p-3.5 text-xs text-slate-500 font-mono">
-                        {{ $repayment->receipt_number ?? '#N/A' }}
-                    </td>
-
-                    {{-- METHOD --}}
-                    <td class="p-3.5 text-xs text-gray-600 uppercase font-bold tracking-tight">
-                        {{ $repayment->payment_method }}
-                    </td>
-
-                    {{-- MEMO REMARKS --}}
-                    <td class="p-3.5 text-xs text-gray-400 font-normal max-w-xs truncate">
-                        {{ $repayment->notes ?? '-' }}
-                    </td>
-
-                    {{-- TIME HUMANS DIFFERENCES --}}
-                    <td class="p-3.5 text-[11px] text-gray-400 font-medium">
-                        {{ $repayment->created_at ? $repayment->created_at->diffForHumans() : '-' }}
-                    </td>
-
-                    {{-- ACTION SINGLE VIEW LINKS --}}
+                    <td class="p-3.5 text-xs font-mono font-bold text-gray-800">{{ $repayment->payment_date }}</td>
+                    <td class="p-3.5 font-black text-green-700 text-xs">KES {{ number_format($repayment->amount, 2) }}</td>
+                    <td class="p-3.5 font-mono text-xs text-teal-700">KES {{ number_format($repayment->principal_paid ?? 0, 2) }}</td>
+                    <td class="p-3.5 font-mono text-xs text-emerald-600">KES {{ number_format($repayment->interest_paid ?? 0, 2) }}</td>
+                    <td class="p-3.5 font-mono text-xs text-amber-600">KES {{ number_format($repayment->fines_paid ?? 0, 2) }}</td>
+                    <td class="p-3.5 text-xs text-gray-600 uppercase font-bold">{{ $repayment->payment_method }}</td>
+                    <td class="p-3.5 text-xs text-slate-500 font-mono">{{ $repayment->transaction_code ?? '#N/A' }}</td>
                     <td class="p-3.5 text-right font-bold text-[11px]">
-                        <a href="{{ route('repayments.receipt', $repayment->id) }}"
-                           class="bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 px-2.5 py-1 rounded-md transition shadow-xs">
-                           View Receipt
-                        </a>
+                        <a href="{{ route('repayments.receipt', $repayment->id) }}" class="bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 px-2.5 py-1 rounded-md transition shadow-xs">View Receipt</a>
                     </td>
-
                 </tr>
             @empty
-                <tr>
-                    <td colspan="7" class="p-8 text-center text-gray-400 italic font-medium">
-                        No individual repayment entries posted against this active loan lifecycle record yet.
-                    </td>
-                </tr>
+                <tr><td colspan="8" class="p-8 text-center text-gray-400 italic font-medium">No individual repayment entries posted yet.</td></tr>
             @endforelse
         </x-chama-table>
-
-
-        
 
     </div>
 

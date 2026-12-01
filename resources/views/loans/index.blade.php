@@ -206,16 +206,21 @@
 
 
                 <!-- LOAN INPUT PARAMETERS -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4" x-data="{ reqAmt: 0, rate: {{ $defaultInterestRate ?? 8 }} }">
                     <div>
-                        <label class="block text-xs font-semibold text-gray-600 mb-1">Principal Amount Requested (KES) *</label>
-                        <input name="amount" id="loanAmountRequestedInputField" type="number" step="0.01" required placeholder="e.g. 50000" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Loan Face Value Requested (KES) *</label>
+                        <input name="amount" id="loanAmountRequestedInputField" x-model.number="reqAmt" type="number" step="0.01" required placeholder="e.g. 10000" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                        <p x-show="reqAmt > 0" class="text-[10px] text-emerald-700 font-mono font-bold mt-1">
+                            Upfront Interest ({{ $defaultInterestRate ?? 8 }}%): KES <span x-text="((reqAmt || 0) * rate / 100).toLocaleString('en-US', {minimumFractionDigits: 2})"></span> |
+                            Net Cash Disbursed: KES <span x-text="((reqAmt || 0) * (1 - rate / 100)).toLocaleString('en-US', {minimumFractionDigits: 2})"></span>
+                        </p>
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-gray-600 mb-1">Amortization Period (Months) *</label>
-                        <input name="duration_months" type="number" required placeholder="e.g. 12" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Repayment Term (Months - Policy Max: {{ $defaultTermMonths ?? 1 }}) *</label>
+                        <input name="duration_months" type="number" min="1" max="{{ $defaultTermMonths ?? 1 }}" value="{{ $defaultTermMonths ?? 1 }}" required class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
                     </div>
                 </div>
+
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
@@ -224,7 +229,7 @@
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Interest Valuation Matrix</label>
-                        <input type="text" value="8.0% Fixed Interest Rate" class="w-full border border-gray-200 rounded-lg p-2 text-xs bg-gray-50 text-gray-400 select-none" readonly>
+                        <input type="text" Value="{{ $defaultInterestRate ?? 8 }}% Upfront Interest Rate" class="w-full border border-gray-200 rounded-lg p-2 text-xs bg-gray-50 text-gray-400 select-none" readonly>
                     </div>
                 </div>
 
@@ -636,7 +641,7 @@
 
 
             
-            <!-- ========================================== -->
+                        <!-- ========================================== -->
             <!-- 🟢 STAGE 3: ACTIVE LOANS PORTFOLIO SPLIT WORKSPACE -->
             <!-- ========================================== -->
             <div x-show="tab === 'active'" x-cloak x-data="{ selectedActive: null }" class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
@@ -648,147 +653,141 @@
                         <h3 class="font-bold text-gray-800 text-sm">Active Servicing Portfolio</h3>
                         <p class="text-[11px] text-gray-500 mt-0.5">Click on any active profile row below to pull up payment metrics or trigger manual repayment collections.</p>
                     </div>
-                        <span class="bg-green-100 text-green-700 text-[10px] font-bold px-2.5 py-1 rounded-full border border-green-200">
-                            {{ $activeLoans->count() }} Active
-                        </span>
+                    <span class="bg-green-100 text-green-700 text-[10px] font-bold px-2.5 py-1 rounded-full border border-green-200">
+                        {{ $activeLoans->count() }} Active
+                    </span>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs">
+                        <thead class="bg-gray-100/50 text-gray-600 border-b">
+                            <tr>
+                                <th class="px-4 py-3 text-left">Member Name</th>
+                                <th class="px-4 py-3 text-left">Date Disbursed</th>
+                                <th class="px-4 py-3 text-left">Amount Disbursed</th>
+                                <th class="px-4 py-3 text-left">Total Borrowed</th>
+                                <th class="px-4 py-3 text-right">Outstanding Debt</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @forelse($activeLoans as $loan)
+                            <tr 
+                                @click="selectedActive = {
+                                    id: '{{ $loan->id }}',
+                                    name: '{{ $loan->borrower->full_name }}',
+                                    principal: '{{ number_format($loan->amount, 2) }}',
+                                    net_disbursed: '{{ number_format($loan->net_disbursed_amount ?? $loan->amount, 2) }}',
+                                    total_payable: '{{ number_format($loan->total_payable, 2) }}',
+                                    repaid: '{{ number_format($loan->totalRepaid(), 2) }}',
+                                    balance: '{{ number_format($loan->balance, 2) }}',
+                                    due_date: '{{ \Carbon\Carbon::parse($loan->due_date)->format('d M Y') }}',
+                                    rate: '{{ $loan->total_payable > 0 ? round(($loan->totalRepaid() / $loan->total_payable) * 100, 1) : 0 }}',
+                                    repay_url: '{{ route('repayments.create', ['loan_id' => $loan->id]) }}',
+                                    statement_url: '{{ route('repayments.show', $loan->id) }}',
+                                    schedule_url: '{{ route('loans.schedule_view', $loan->id) }}'
+                                }"
+                                :class="selectedActive && selectedActive.id == '{{ $loan->id }}' ? 'bg-blue-50/50 font-semibold border-l-4 border-green-600' : 'hover:bg-gray-50/50 cursor-pointer'"
+                                class="transition-all"
+                            >
+                                <td class="px-4 py-3.5 text-gray-800">{{ $loan->borrower->full_name }}</td>
+                                <td class="px-4 py-3.5 text-gray-600">
+                                    {{ $loan->disbursed_at ? \Carbon\Carbon::parse($loan->disbursed_at)->format('d M Y') : \Carbon\Carbon::parse($loan->disbursement_date)->format('d M Y') }}
+                                </td>
+                                <td class="px-4 py-3.5 font-semibold text-gray-700">KES {{ number_format($loan->net_disbursed_amount ?? $loan->amount, 2) }}</td>
+                                <td class="px-4 py-3.5 text-gray-500">KES {{ number_format($loan->total_payable, 2) }}</td>
+                                <td class="px-4 py-3.5 text-right font-bold text-red-600">KES {{ number_format($loan->balance, 2) }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="px-4 py-8 text-center text-gray-400 italic">No active loans currently servicing inside records.</td>
+                            </tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                @if($activeLoans->hasPages())
+                    <div class="p-3 border-t bg-gray-50/50 text-xs">{{ $activeLoans->links() }}</div>
+                @endif
+            </div>
+
+
+                        <!-- 📑 RIGHT COLUMN: WELFARE-STYLE INTERACTIVE PORTFOLIO SIDE-PANEL (Takes up 1/3 space) -->
+            <div class="lg:col-span-1">
+                
+                <!-- INITIAL EMPTY STATE PANEL CONTAINER -->
+                <div x-show="!selectedActive" class="bg-gray-50 border border-dashed border-gray-300 rounded-xl p-8 text-center text-gray-400 text-xs">
+                    <span class="text-2xl block mb-2">🟢</span>
+                    <strong>No Active Loan Selected</strong>
+                    <p class="mt-1 text-[11px] leading-normal text-gray-400">Click on any row inside the active portfolio table on the left to track repayment balances or process collections instantly.</p>
+                </div>
+
+                <!-- LIVE DYNAMIC ACTIVE LEDGER FILE DOSSIER PANEL -->
+                <div x-show="selectedActive" x-cloak class="bg-white rounded-xl shadow border border-gray-100 overflow-hidden space-y-4 p-5 animate-fadeIn">
+                    
+                    <div class="border-b pb-3 flex justify-between items-start">
+                        <div>
+                            <h4 class="font-bold text-gray-800 text-sm" x-text="selectedActive ? selectedActive.name : ''"></h4>
+                            <p class="text-[10px] text-gray-400 font-medium uppercase mt-0.5 tracking-wider">Servicing Asset File</p>
+                        </div>
+                        <button @click="selectedActive = null" class="text-gray-400 hover:text-gray-600 font-bold text-base leading-none">&times;</button>
                     </div>
 
-            <div class="overflow-x-auto">
-                <table class="w-full text-xs">
-                    <thead class="bg-gray-100/50 text-gray-600 border-b">
-                        <tr>
-                            <th class="px-4 py-3 text-left">Member Name</th>
-                            <th class="px-4 py-3 text-left">Date Disbursed</th>
-                            <th class="px-4 py-3 text-left">Amount Disbursed</th>
-                            <th class="px-4 py-3 text-left">Total Borrowed</th>
-                            <th class="px-4 py-3 text-right">Outstanding Debt</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100">
-                        @forelse($activeLoans as $loan)
-                        <!-- Interactive Row: Click-activation updates the side-panel dynamically -->
-                        <tr 
-                            @click="selectedActive = {
-                                id: '{{ $loan->id }}',
-                                name: '{{ $loan->borrower->full_name }}',
-                                principal: '{{ number_format($loan->amount, 2) }}',
-                                total_payable: '{{ number_format($loan->total_payable, 2) }}',
-                                repaid: '{{ number_format($loan->totalRepaid(), 2) }}',
-                                balance: '{{ number_format($loan->balance, 2) }}',
-                                due_date: '{{ \Carbon\Carbon::parse($loan->due_date)->format('d M Y') }}',
-                                rate: '{{ $loan->total_payable > 0 ? round(($loan->totalRepaid() / $loan->total_payable) * 100, 1) : 0 }}',
-                                repay_url: '{{ route('repayments.create', ['loan_id' => $loan->id]) }}',
-                                statement_url: '{{ route('repayments.show', $loan->id) }}',
-                                schedule_url: '{{ route('loans.schedule_view', $loan->id) }}'
-                            }"
-                            :class="selectedActive && selectedActive.id == '{{ $loan->id }}' ? 'bg-blue-50/50 font-semibold border-l-4 border-green-600' : 'hover:bg-gray-50/50 cursor-pointer'"
-                            class="transition-all"
-                        >
-                            <td class="px-4 py-3.5 text-gray-800">{{ $loan->borrower->full_name }}</td>
-                            <td class="px-4 py-3.5 text-gray-600">
-                                {{ $loan->disbursed_at ? \Carbon\Carbon::parse($loan->disbursed_at)->format('d M Y') : \Carbon\Carbon::parse($loan->disbursement_date)->format('d M Y') }}
-                            </td>
-                            <td class="px-4 py-3.5 font-semibold text-gray-700">KES {{ number_format($loan->amount, 2) }}</td> <!-- 🚀 ADDED: Disbursed Principal -->
-                            <td class="px-4 py-3.5 text-gray-500">KES {{ number_format($loan->total_payable, 2) }}</td>
-                            <td class="px-4 py-3.5 text-right font-bold text-red-600">KES {{ number_format($loan->balance, 2) }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="5" class="px-4 py-8 text-center text-gray-400 italic">No active loans currently servicing inside records.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
+                    <div class="space-y-2.5 text-xs border-b pb-4">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Loan Face Value (Principal):</span>
+                            <span class="font-semibold text-gray-700" x-text="selectedActive ? 'KES ' + selectedActive.principal : ''"></span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Net Cash Disbursed:</span>
+                            <span class="font-bold text-emerald-700" x-text="selectedActive ? 'KES ' + selectedActive.net_disbursed : ''"></span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Total Obligation Cost:</span>
+                            <span class="font-semibold text-gray-700" x-text="selectedActive ? 'KES ' + selectedActive.total_payable : ''"></span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Total Capital Repaid:</span>
+                            <span class="font-bold text-green-600" x-text="selectedActive ? 'KES ' + selectedActive.repaid : ''"></span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Outstanding Balance:</span>
+                            <span class="font-black text-red-600" x-text="selectedActive ? 'KES ' + selectedActive.balance : ''"></span>
+                        </div>
+                        <div class="flex justify-between pt-1">
+                            <span class="text-gray-400">Final Maturity Date:</span>
+                            <span class="font-semibold text-gray-800" x-text="selectedActive ? selectedActive.due_date : ''"></span>
+                        </div>
+                    </div>
 
-        @if($activeLoans->hasPages())
-            <div class="p-3 border-t bg-gray-50/50 text-xs">{{ $activeLoans->links() }}</div>
-        @endif
+                    <div class="space-y-1.5 border-b pb-4">
+                        <div class="flex justify-between text-xs font-semibold">
+                            <span class="text-gray-600">Amortization Recovery Rate</span>
+                            <span class="text-green-600 font-bold" x-text="selectedActive ? selectedActive.rate + '%' : ''"></span>
+                        </div>
+                        <div class="w-full bg-gray-100 rounded-full h-2">
+                            <div class="bg-green-500 h-2 rounded-full transition-all duration-500" :style="'width: ' + (selectedActive ? selectedActive.rate : 0) + '%'"></div>
+                        </div>
+                    </div>
 
-    </div>
+                    <div class="flex flex-col gap-2 pt-1 text-xs">
+                        <div class="grid grid-cols-2 gap-2 mt-1">
+                            <a :href="selectedActive ? selectedActive.statement_url : '#'" class="bg-white hover:bg-gray-50 text-gray-700 font-semibold p-2 border border-gray-200 rounded-lg text-center transition">
+                                📜 View Statement
+                            </a>
+                            <a :href="selectedActive ? selectedActive.schedule_url : '#'" class="bg-white hover:bg-gray-50 text-gray-700 font-semibold p-2 border border-gray-200 rounded-lg text-center transition">
+                                📅 Open Schedule
+                            </a>
+                        </div>
+                        
+                        <a :href="selectedActive ? selectedActive.repay_url : '#'" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold p-2.5 rounded-lg text-center transition shadow-3xs flex items-center justify-center gap-1.5">
+                            💵 Collect / Record Loan Repayment
+                        </a>
+                    </div>
 
-    <!-- 📑 RIGHT COLUMN: WELFARE-STYLE INTERACTIVE PORTFOLIO SIDE-PANEL (Takes up 1/3 space) -->
-    <div class="lg:col-span-1">
-        
-        <!-- INITIAL EMPTY STATE PANEL CONTAINER -->
-        <div x-show="!selectedActive" class="bg-gray-50 border border-dashed border-gray-300 rounded-xl p-8 text-center text-gray-400 text-xs">
-            <span class="text-2xl block mb-2">🟢</span>
-            <strong>No Active Loan Selected</strong>
-            <p class="mt-1 text-[11px] leading-normal text-gray-400">Click on any row inside the active portfolio table on the left to track repayment balances or process collections instantly.</p>
-        </div>
-
-        <!-- LIVE DYNAMIC ACTIVE LEDGER FILE DOSSIER PANEL -->
-        <div x-show="selectedActive" x-cloak class="bg-white rounded-xl shadow border border-gray-100 overflow-hidden space-y-4 p-5 animate-fadeIn">
-            
-            <!-- Dossier Header Section -->
-            <div class="border-b pb-3 flex justify-between items-start">
-                <div>
-                    <h4 class="font-bold text-gray-800 text-sm" x-text="selectedActive ? selectedActive.name : ''"></h4>
-                    <p class="text-[10px] text-gray-400 font-medium uppercase mt-0.5 tracking-wider">Servicing Asset File</p>
-                </div>
-                <button @click="selectedActive = null" class="text-gray-400 hover:text-gray-600 font-bold text-base leading-none">&times;</button>
-            </div>
-
-            <!-- Profile Summary Metrics Ledger Block -->
-            <div class="space-y-2.5 text-xs border-b pb-4">
-                <div class="flex justify-between">
-                    <span class="text-gray-400">Principal Issued:</span>
-                    <span class="font-semibold text-gray-700" x-text="selectedActive ? 'KES ' + selectedActive.principal : ''"></span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-gray-400">Total Obligation Cost:</span>
-                    <span class="font-semibold text-gray-700" x-text="selectedActive ? 'KES ' + selectedActive.total_payable : ''"></span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-gray-400">Total Capital Repaid:</span>
-                    <span class="font-bold text-green-600" x-text="selectedActive ? 'KES ' + selectedActive.repaid : ''"></span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-gray-400">Outstanding Balance:</span>
-                    <span class="font-black text-red-600" x-text="selectedActive ? 'KES ' + selectedActive.balance : ''"></span>
-                </div>
-                <div class="flex justify-between pt-1">
-                    <span class="text-gray-400">Final Maturity Date:</span>
-                    <span class="font-semibold text-gray-800" x-text="selectedActive ? selectedActive.due_date : ''"></span>
                 </div>
             </div>
-
-            <!-- Repayment Progress Curve Progress Bar Metric Gauge -->
-            <div class="space-y-1.5 border-b pb-4">
-                <div class="flex justify-between text-xs font-semibold">
-                    <span class="text-gray-600">Amortization Recovery Rate</span>
-                    <span class="text-green-600 font-bold" x-text="selectedActive ? selectedActive.rate + '%' : ''"></span>
-                </div>
-                <div class="w-full bg-gray-100 rounded-full h-2">
-                    <div class="bg-green-500 h-2 rounded-full transition-all duration-500" :style="'width: ' + (selectedActive ? selectedActive.rate : 0) + '%'"></div>
-                </div>
-            </div>
-
-            <!-- LIFECYCLE MANAGEMENT ACTION HUB -->
-            <div class="flex flex-col gap-2 pt-1 text-xs">
-
-                <!-- SECONDARY AUDIT DATA PATHS -->
-                <div class="grid grid-cols-2 gap-2 mt-1">
-                    <a :href="selectedActive ? selectedActive.statement_url : '#'" class="bg-white hover:bg-gray-50 text-gray-700 font-semibold p-2 border border-gray-200 rounded-lg text-center transition">
-                        📜 View Statement
-                    </a>
-                    <a :href="selectedActive ? selectedActive.schedule_url : '#'" class="bg-white hover:bg-gray-50 text-gray-700 font-semibold p-2 border border-gray-200 rounded-lg text-center transition">
-                        📅 Open Schedule
-                    </a>
-                </div>
-                
-                <!-- 💰 RECORD REPAYMENT QUICK ACTION LINK -->
-                <a :href="selectedActive ? selectedActive.repay_url : '#'" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold p-2.5 rounded-lg text-center transition shadow-3xs flex items-center justify-center gap-1.5">
-                    💵 Collect / Record Loan Repayment
-                </a>
-
-                
-
-            </div>
-
-        </div> <!-- Closes Live Dynamic Active Ledger File Dossier Panel Div -->
-    </div> <!-- Closes Right Column Active Side-Panel Div -->
-</div> <!-- Closes Stage 3 Active Loans Split Workspace Master Div -->
+        </div> <!-- Closes Stage 3 Active Loans Split Workspace Master Div -->
 
 
             

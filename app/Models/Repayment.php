@@ -9,23 +9,17 @@ class Repayment extends Model
     protected $fillable = [
 
         'loan_id',
-
         'reference_number',
-
         'amount',
-
+        'principal_paid', 
+        'interest_paid',
+        'fines_paid',
         'payment_method',
-
         'transaction_code',
-
         'payment_status',
-
         'payment_date',
-
         'notes',
-
         'received_by',
-
         'receipt_number',
     ];
 

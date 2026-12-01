@@ -31,36 +31,53 @@
                 <th style="text-align: right;">Balanced Value Position Status ({{ $currency }})</th>
             </tr>
         </thead>
-        <tbody>
+                <tbody>
             <tr>
                 <td>Total Registered Chama Membership Base</td>
                 <td class="value-cell" style="color: #334155;">{{ $totalMembers }} Profiles</td>
             </tr>
             <tr>
                 <td>Gross Cumulative Member Shares Savings</td>
-                <td class="value-cell" style="color: #16a34a;">KES {{ number_format($totalSharesSavings, 2) }}</td>
+                <td class="value-cell" style="color: #16a34a;">{{ $currency }} {{ number_format($totalSharesSavings, 2) }}</td>
             </tr>
             <tr>
                 <td>Insurance / Welfare Available Net Pool Balance</td>
-                <td class="value-cell" style="color: #0d9488;">KES {{ number_format($totalInsurancePool, 2) }}</td>
+                <td class="value-cell" style="color: #0d9488;">{{ $currency }} {{ number_format($totalInsurancePool, 2) }}</td>
             </tr>
             <tr>
                 <td>Total Disbursed Loan Principal Capital Base</td>
-                <td class="value-cell" style="color: #4f46e5;">KES {{ number_format($totalDisbursedFunds, 2) }}</td>
+                <td class="value-cell" style="color: #4f46e5;">{{ $currency }} {{ number_format($totalDisbursedFunds, 2) }}</td>
             </tr>
             <tr>
-                <td>Total Installments Capital Recovered</td>
-                <td class="value-cell" style="color: #115e59;">KES {{ number_format($totalRecoveredFunds, 2) }}</td>
+                <td>Total Installments Capital Recovered (All-Time)</td>
+                <td class="value-cell" style="color: #115e59;">{{ $currency }} {{ number_format($totalRecoveredFunds, 2) }}</td>
+            </tr>
+            <tr>
+                <td>Loan Principal Recovered ({{ $revenuePeriodLabel ?? date('Y') }})</td>
+                <td class="value-cell" style="color: #0f766e;">{{ $currency }} {{ number_format($totalPrincipalRecovered ?? 0, 2) }}</td>
+            </tr>
+            <tr>
+                <td>Loan Interest Collected ({{ $revenuePeriodLabel ?? date('Y') }})</td>
+                <td class="value-cell" style="color: #059669;">{{ $currency }} {{ number_format($totalInterestCollected ?? 0, 2) }}</td>
+            </tr>
+            <tr>
+                <td>Loan Fines / Penalties Collected ({{ $revenuePeriodLabel ?? date('Y') }})</td>
+                <td class="value-cell" style="color: #d97706;">{{ $currency }} {{ number_format($totalFinesCollected ?? 0, 2) }}</td>
+            </tr>
+            <tr>
+                <td>Projected Collectible Interest from Available Loan Reserve</td>
+                <td class="value-cell" style="color: #1d4ed8;">{{ $currency }} {{ number_format($projectedCollectibleInterest ?? 0, 2) }}</td>
             </tr>
             <tr>
                 <td>Active Outstanding Portfolio Debt Risk Liability</td>
-                <td class="value-cell" style="color: #dc2626;">KES {{ number_format($activePortfolioRisk, 2) }}</td>
+                <td class="value-cell" style="color: #dc2626;">{{ $currency }} {{ number_format($activePortfolioRisk, 2) }}</td>
             </tr>
             <tr style="background-color: #fafafa; font-weight: bold;">
                 <td>Accumulated Unpaid Delinquent Fines</td>
-                <td class="value-cell" style="color: #b45309;">KES {{ number_format($unpaidPenalties, 2) }}</td>
+                <td class="value-cell" style="color: #b45309;">{{ $currency }} {{ number_format($unpaidPenalties, 2) }}</td>
             </tr>
         </tbody>
+
     </table>
 
 </body>

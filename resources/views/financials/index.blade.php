@@ -99,6 +99,67 @@
         @endif
     </div>
 
+    <!-- 🏦 SUB-VAULT LIQUIDITY PARTITIONS & INTERNAL TRANSFER DESK -->
+    <div class="bg-white rounded-xl shadow border border-gray-100 p-5 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+                <h3 class="font-bold text-gray-800 text-sm">🏦 Chama Vault Partitions & Internal Capital Allocation</h3>
+                <p class="text-[11px] text-gray-500">Allocate funds from the Central Collections Vault into the Loan Reserve or Expenses Sub-Vault.</p>
+            </div>
+            <span class="text-[10px] font-mono font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
+                Total Physical Cash: KES {{ number_format($currentVaultReserveBalance, 2) }}
+            </span>
+        </div>
+
+        <!-- 3 Sub-Vault Balance Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="p-3.5 rounded-xl bg-blue-50/50 border border-blue-100">
+                <span class="text-[10px] font-bold text-blue-700 uppercase">1. Central Collections Vault</span>
+                <div class="font-mono text-base font-black text-blue-900 mt-1">KES {{ number_format($centralVaultBalance, 2) }}</div>
+                <p class="text-[10px] text-blue-600/80 mt-0.5">Member contributions & welfare pool</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-100">
+                <span class="text-[10px] font-bold text-emerald-700 uppercase">2. Loan Funding Reserve</span>
+                <div class="font-mono text-base font-black text-emerald-900 mt-1">KES {{ number_format($loanReserveBalance, 2) }}</div>
+                <p class="text-[10px] text-emerald-600/80 mt-0.5">Dedicated lending & repayment vault</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-50/50 border border-amber-100">
+                <span class="text-[10px] font-bold text-amber-700 uppercase">3. Expenses Sub-Vault</span>
+                <div class="font-mono text-base font-black text-amber-900 mt-1">KES {{ number_format($expensesVaultBalance, 2) }}</div>
+                <p class="text-[10px] text-amber-600/80 mt-0.5">Allocated operational budget till</p>
+            </div>
+        </div>
+
+        <!-- Internal Transfer Form -->
+        <form method="POST" action="{{ route('financials.vault_transfer') }}" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end pt-2 border-t border-gray-100 text-xs">
+            @csrf
+            <div>
+                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Destination Sub-Vault *</label>
+                <select name="destination_vault" required class="w-full border border-gray-300 rounded-lg p-2 text-xs font-semibold text-gray-700">
+                    <option value="loan_reserve">💰 Loan Funding Reserve</option>
+                    <option value="expenses_vault">💸 Expenses Sub-Vault</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Amount (KES) *</label>
+                <input type="number" step="0.01" min="1" max="{{ $centralVaultBalance }}" name="amount" required placeholder="e.g. 20000" class="w-full border border-gray-300 rounded-lg p-2 text-xs font-mono">
+            </div>
+            <div>
+                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Ref Code (Optional)</label>
+                <input type="text" name="transaction_code" placeholder="e.g. ALLOC-001" class="w-full border border-gray-300 rounded-lg p-2 text-xs font-mono">
+            </div>
+            <div>
+                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Allocation Memo *</label>
+                <input type="text" name="description" required placeholder="e.g. Q4 operational float" class="w-full border border-gray-300 rounded-lg p-2 text-xs">
+            </div>
+            <div>
+                <button type="submit" class="w-full bg-slate-900 hover:bg-black text-white font-bold text-xs p-2.5 rounded-lg transition shadow-xs">
+                    🔄 Transfer From Central Vault
+                </button>
+            </div>
+        </form>
+    </div>
+
 
     <!-- 🔥 REFACTORED WORKSPACE SECTOR MATRIX (9-Sector Symmetrical Grid Layout) -->
     <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-3 gap-6">

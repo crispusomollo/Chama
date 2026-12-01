@@ -167,6 +167,68 @@
     </div>
 
 
+        {{-- ==========================================================================
+         💰 LOAN REVENUE BREAKDOWN (INTEREST VS. FINES) & YIELD FORECAST DESK
+         ========================================================================== --}}
+    <div class="bg-white p-5 rounded-xl shadow border border-gray-100 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-gray-100 pb-3">
+            <div>
+                <h3 class="font-bold text-gray-800 text-sm">💰 Loan Revenue Breakdown: Interest vs. Fines ({{ $reportMonth ?: 'Year ' . $reportYear }})</h3>
+                <p class="text-xs text-gray-400">Separates earned interest revenue from overdue penalty fines and projects collectible interest from available reserve capital.</p>
+            </div>
+            <form method="GET" action="{{ route('reports.index') }}" class="flex items-center gap-2 text-xs print:hidden">
+                @if(request('borrower_id'))<input type="hidden" name="borrower_id" value="{{ request('borrower_id') }}">@endif
+                <select name="year" onchange="this.form.submit()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 font-bold text-gray-700">
+                    @for($y = date('Y'); $y >= date('Y') - 4; $y--)
+                        <option value="{{ $y }}" {{ $reportYear == $y ? 'selected' : '' }}>Year: {{ $y }}</option>
+                    @endfor
+                </select>
+                <select name="month" onchange="this.form.submit()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 font-bold text-gray-700">
+                    <option value="">All Months ({{ $reportYear }})</option>
+                    @foreach($monthlyRevenueBreakdown as $mRow)
+                        <option value="{{ $mRow->ym }}" {{ $reportMonth === $mRow->ym ? 'selected' : '' }}>{{ $mRow->month_label }}</option>
+                    @endforeach
+                </select>
+            </form>
+        </div>
+
+        <!-- 4 Summary Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-3.5 rounded-xl bg-teal-50/50 border border-teal-100">
+                <span class="text-[10px] font-bold text-teal-700 uppercase">Principal Recovered</span>
+                <div class="text-base font-black text-teal-900 mt-0.5">{{ $currency }} {{ number_format($totalPrincipalRecoveredPeriod, 2) }}</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-100">
+                <span class="text-[10px] font-bold text-emerald-700 uppercase">Interest Collected</span>
+                <div class="text-base font-black text-emerald-700 mt-0.5">{{ $currency }} {{ number_format($totalInterestCollectedPeriod, 2) }}</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-50/50 border border-amber-100">
+                <span class="text-[10px] font-bold text-amber-700 uppercase">Fines / Penalties Collected</span>
+                <div class="text-base font-black text-amber-700 mt-0.5">{{ $currency }} {{ number_format($totalFinesCollectedPeriod, 2) }}</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
+                <span class="text-[10px] font-bold text-blue-800 uppercase">Projected Collectible Interest ({{ $policyInterestRate }}%)</span>
+                <div class="text-base font-black text-blue-900 mt-0.5">{{ $currency }} {{ number_format($projectedCollectibleInterest, 2) }}</div>
+                <p class="text-[10px] text-blue-600 mt-0.5">From {{ $currency }} {{ number_format($loanReserveLiquidityPool, 2) }} reserve ({{ $currency }} {{ number_format($projectedMaxLoanBook, 2) }} loan book)</p>
+            </div>
+        </div>
+
+        <!-- Monthly Breakdown Table -->
+        <x-chama-table :headers="['Month', 'Principal Recovered', 'Interest Collected', 'Fines Collected', 'Total Repayments']">
+            @foreach($monthlyRevenueBreakdown as $mRow)
+                @if($mRow->total > 0 || !$reportMonth)
+                <tr class="hover:bg-gray-50/50 transition text-xs">
+                    <td class="p-3 font-bold text-gray-800">{{ $mRow->month_label }}</td>
+                    <td class="p-3 font-mono text-teal-700">{{ $currency }} {{ number_format($mRow->principal, 2) }}</td>
+                    <td class="p-3 font-mono font-bold text-emerald-600">{{ $currency }} {{ number_format($mRow->interest, 2) }}</td>
+                    <td class="p-3 font-mono font-bold text-amber-600">{{ $currency }} {{ number_format($mRow->fines, 2) }}</td>
+                    <td class="p-3 font-mono font-black text-gray-900">{{ $currency }} {{ number_format($mRow->total, 2) }}</td>
+                </tr>
+                @endif
+            @endforeach
+        </x-chama-table>
+    </div>
+
 
 
     {{-- VISUAL GRAPHS SPLIT HOUSING PANELS --}}

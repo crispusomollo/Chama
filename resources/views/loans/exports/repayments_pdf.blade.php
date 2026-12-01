@@ -28,25 +28,36 @@
         <div style="font-size: 11px; color: #64748b; margin-top: 3px;">Generated on: {{ now()->format('d M Y H:i') }} | Base Accounting Currency: {{ $currency }}</div>
     </div>
 
-    {{-- DATA MATRIX LOGS SHEET --}}
+        {{-- DATA MATRIX LOGS SHEET --}}
     <table>
         <thead>
             <tr>
-                <th style="width: 15%;">Loan ID Link</th>
-                <th style="width: 35%;">Borrower Full Name</th>
-                <th style="width: 20%; text-align: right;">Recovered Amount ({{ $currency }})</th>
-                <th style="width: 15%;">Payment Method</th>
-                <th style="width: 15%;">Posting Date</th>
+                <th style="width: 10%;">Loan ID</th>
+                <th style="width: 24%;">Borrower Full Name</th>
+                <th style="width: 14%; text-align: right;">Total Paid ({{ $currency }})</th>
+                <th style="width: 13%; text-align: right;">Principal</th>
+                <th style="width: 12%; text-align: right;">Interest</th>
+                <th style="width: 11%; text-align: right;">Fines</th>
+                <th style="width: 8%;">Method</th>
+                <th style="width: 8%;">Date</th>
             </tr>
         </thead>
         <tbody>
-            @php $totalRecoveredSum = 0; @endphp
+            @php $totalRecoveredSum = 0; $totalPrincipalSum = 0; $totalInterestSum = 0; $totalFinesSum = 0; @endphp
             @foreach($latestRepayments as $item)
-                @php $totalRecoveredSum += $item->amount; @endphp
+                @php
+                    $totalRecoveredSum += $item->amount;
+                    $totalPrincipalSum += ($item->principal_paid ?? 0);
+                    $totalInterestSum  += ($item->interest_paid ?? 0);
+                    $totalFinesSum     += ($item->fines_paid ?? 0);
+                @endphp
                 <tr>
                     <td class="timestamp">#LN-{{ $item->loan_id }}</td>
                     <td style="font-weight: bold; color: #0f172a;">{{ $item->loan->borrower->full_name ?? 'Unknown Profile' }}</td>
-                    <td class="amount">KES {{ number_format($item->amount, 2) }}</td>
+                    <td class="amount">{{ $currency }} {{ number_format($item->amount, 2) }}</td>
+                    <td class="amount" style="color: #0f766e;">{{ number_format($item->principal_paid ?? 0, 2) }}</td>
+                    <td class="amount" style="color: #059669;">{{ number_format($item->interest_paid ?? 0, 2) }}</td>
+                    <td class="amount" style="color: #d97706;">{{ number_format($item->fines_paid ?? 0, 2) }}</td>
                     <td style="text-transform: uppercase; font-weight: bold; color: #475569;">{{ $item->payment_method ?? 'Cash' }}</td>
                     <td class="timestamp">{{ \Carbon\Carbon::parse($item->payment_date)->format('Y-m-d') }}</td>
                 </tr>
@@ -54,14 +65,16 @@
             
             {{-- CLOSING ACCUMULATIONS SUM FOOTER ROW --}}
             <tr style="background-color: #f8fafc; font-weight: bold;">
-                <td colspan="2" style="text-align: right; border-top: 2px solid #cbd5e1;">GROSS RECOVERED CAPITAL PORTFOLIO TOTAL:</td>
-                <td class="amount" style="border-top: 2px solid #cbd5e1; border-bottom: 2px double #16a34a; font-size: 12px;">
-                    KES {{ number_format($totalRecoveredSum, 2) }}
-                </td>
+                <td colspan="2" style="text-align: right; border-top: 2px solid #cbd5e1;">TOTALS:</td>
+                <td class="amount" style="border-top: 2px solid #cbd5e1; border-bottom: 2px double #16a34a;">{{ $currency }} {{ number_format($totalRecoveredSum, 2) }}</td>
+                <td class="amount" style="color: #0f766e; border-top: 2px solid #cbd5e1;">{{ number_format($totalPrincipalSum, 2) }}</td>
+                <td class="amount" style="color: #059669; border-top: 2px solid #cbd5e1;">{{ number_format($totalInterestSum, 2) }}</td>
+                <td class="amount" style="color: #d97706; border-top: 2px solid #cbd5e1;">{{ number_format($totalFinesSum, 2) }}</td>
                 <td colspan="2" style="border-top: 2px solid #cbd5e1;"></td>
             </tr>
         </tbody>
     </table>
+
 
 </body>
 </html>

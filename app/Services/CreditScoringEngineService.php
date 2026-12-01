@@ -208,13 +208,26 @@ class CreditScoringEngineService
         $borrower = Borrower::findOrFail($borrowerId);
 
         // 1. LIQUIDITY FIREWALL VALVE
-        $currentReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+        /*$currentReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
         if ($requestedAmount > $currentReserveBalance) {
             return [
                 'score' => 0, 'recommendation' => 'auto_rejected',
                 'reason' => "Liquidity Lockout: Requested amount exceeds available Chama Loan Reserves. Available capital: KES " . number_format($currentReserveBalance, 2)
             ];
+        }*/
+        
+        $currentReserveBalance = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+        $activeRule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $rate = $activeRule ? (float) ($activeRule->interest_rate ?? 8.0) : 8.0;
+        $netCashRequired = round($requestedAmount * (1 - ($rate / 100)), 2);
+
+        if ($netCashRequired > $currentReserveBalance) {
+            return [
+                'score' => 0, 'recommendation' => 'auto_rejected',
+                'reason' => "Liquidity Lockout: Requested amount exceeds available Chama Loan Reserves. Available capital: KES " . number_format($currentReserveBalance, 2)
+            ];
         }
+
 
         // 2. LIFETIME PROBATION CHECK
         if (!$this->hasMinimumContributions($borrowerId)) {

@@ -4,21 +4,22 @@
 <div class="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow border border-gray-100 space-y-6 animate-fadeIn">
     <div>
         <h2 class="text-lg font-bold text-gray-800">Apply for a Loan</h2>
-        <p class="text-xs text-gray-400 mt-0.5">Submit your request directly to the credit committee. Your maximum limit is calculated based on your contribution history and current credit rank score.</p>
+        <p class="text-xs text-gray-400 mt-0.5">Submit your request directly to the credit committee. Upfront interest of {{ $defaultInterestRate ?? 8 }}% is deducted upon disbursement.</p>
     </div>
-    <form method="POST" action="{{ route('portal.loans.store') }}" class="space-y-4 text-xs font-semibold text-gray-700">
+    <form method="POST" action="{{ route('portal.loans.store') }}" class="space-y-4 text-xs font-semibold text-gray-700"
+          x-data="{ amt: 0, rate: {{ $defaultInterestRate ?? 8 }} }">
         @csrf
         <div>
-            <label class="block mb-1 font-bold text-gray-600">Requested Principal Amount ({{ $currency }})</label>
-            <input type="number" name="amount" required class="w-full p-2.5 border rounded-lg font-mono text-sm" placeholder="e.g. 25000">
+            <label class="block mb-1 font-bold text-gray-600">Loan Face Value Requested ({{ $currency }})</label>
+            <input type="number" name="amount" x-model.number="amt" required min="500" class="w-full p-2.5 border rounded-lg font-mono text-sm" placeholder="e.g. 10000">
+            <p x-show="amt > 0" class="text-[11px] text-emerald-700 font-mono font-bold mt-1.5">
+                Upfront Interest ({{ $defaultInterestRate ?? 8 }}%): {{ $currency }} <span x-text="((amt || 0) * rate / 100).toLocaleString('en-US', {minimumFractionDigits: 2})"></span> |
+                Net Cash Disbursed: {{ $currency }} <span x-text="((amt || 0) * (1 - rate / 100)).toLocaleString('en-US', {minimumFractionDigits: 2})"></span>
+            </p>
         </div>
         <div>
-            <label class="block mb-1 font-bold text-gray-600">Repayment Duration Plan</label>
-            <select name="duration_months" required class="w-full p-2.5 border rounded-lg bg-white">
-                <option value="3">3 Months (Short Term Float)</option>
-                <option value="6">6 Months (Standard Amortization)</option>
-                <option value="12">12 Months (Maximum Policy Horizon)</option>
-            </select>
+            <label class="block mb-1 font-bold text-gray-600">Repayment Period (Months — Policy Limit: {{ $defaultTermMonths ?? 1 }})</label>
+            <input type="number" name="duration_months" min="1" max="{{ $defaultTermMonths ?? 1 }}" value="{{ $defaultTermMonths ?? 1 }}" required class="w-full p-2.5 border rounded-lg bg-white font-mono">
         </div>
         <div>
             <label class="block mb-1 font-bold text-gray-600">Loan Purpose Statement Memo</label>
@@ -31,4 +32,3 @@
     </form>
 </div>
 @endsection
-

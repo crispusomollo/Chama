@@ -25,12 +25,14 @@ class Loan extends Model
 
         'requested_amount',
         'approved_amount',
+        'net_disbursed_amount',
 
         'amount',
         'principal_amount',
 
         'interest_rate',
         'interest_amount',
+        'interest_paid',
 
         'duration_months',
 
@@ -59,6 +61,8 @@ class Loan extends Model
 
         'penalty_amount',
         'penalty_applied',
+        'penalty_months_applied',
+        'penalties_paid',
 
         /*
         |--------------------------------------------------------------------------
@@ -459,10 +463,17 @@ class Loan extends Model
         $paid = round($this->totalRepaid(), 2);
         $settlementTolerance = 0.50;
 
-        $balance = round($this->total_payable - $paid, 2);
+        /*$balance = round($this->total_payable - $paid, 2);
+        if ($balance < 0) {
+            $balance = 0;
+        }*/
+        
+        $totalOwedWithPenalties = round((float) $this->total_payable + (float) ($this->penalty_amount ?? 0), 2);
+        $balance = round($totalOwedWithPenalties - $paid, 2);
         if ($balance < 0) {
             $balance = 0;
         }
+
 
         $this->balance = $balance;
         $this->total_repaid = $paid;
@@ -520,7 +531,7 @@ class Loan extends Model
     |--------------------------------------------------------------------------
     | FIXED REPAYMENT CALENDAR GENERATOR (Locked to Disbursement Date)
     |--------------------------------------------------------------------------
-    */
+    *
     public function generateSchedule()
     {
         $this->schedules()->delete();
@@ -551,8 +562,37 @@ class Loan extends Model
                 'status'             => 'pending',
             ]);
         }
-    }
+    }*/
 
+        public function generateSchedule()
+    {
+        $this->schedules()->delete();
+
+        $balance = (float) $this->total_payable;
+        $months = max(1, (int) $this->duration_months);
+
+        $netDisbursed = (float) ($this->net_disbursed_amount ?? ($this->amount - $this->interest_amount));
+        $monthlyPrincipal = $netDisbursed / $months;
+        $monthlyInterest = ((float) $this->interest_amount) / $months;
+        $monthlyInstallment = (float) $this->monthly_installment;
+
+        $startDate = $this->disbursed_at ? \Carbon\Carbon::parse($this->disbursed_at) : \Carbon\Carbon::parse($this->loan_date);
+
+        for ($i = 1; $i <= $months; $i++) {
+            $balance -= $monthlyInstallment;
+            $calculatedDueDate = (clone $startDate)->addMonths($i);
+
+            $this->schedules()->create([
+                'installment_number' => $i,
+                'due_date'           => $calculatedDueDate->format('Y-m-d'),
+                'principal_amount'   => round($monthlyPrincipal, 2),
+                'interest_amount'    => round($monthlyInterest, 2),
+                'installment_amount' => round($monthlyInstallment, 2),
+                'balance_after'      => max(round($balance, 2), 0),
+                'status'             => 'pending',
+            ]);
+        }
+    }
 
 
     /*
@@ -609,13 +649,13 @@ class Loan extends Model
     //    && $this->balance > 0;
     //}
 
-    public function applyPenalty()
+    /*public function applyPenalty()
     {
         /*
         |--------------------------------------------------------------------------
         | PREVENT DOUBLE PENALTY
         |--------------------------------------------------------------------------
-        */
+        *
 
         if ($this->penalty_applied) {
         return;
@@ -625,7 +665,7 @@ class Loan extends Model
         |--------------------------------------------------------------------------
         | SIMPLE 5% PENALTY
         |--------------------------------------------------------------------------
-        */
+        *
 
         $penalty =
             $this->balance * 0.05;
@@ -634,7 +674,7 @@ class Loan extends Model
         |--------------------------------------------------------------------------
         | UPDATE LOAN
         |--------------------------------------------------------------------------
-        */
+        *
 
         $this->update([
 
@@ -657,7 +697,7 @@ class Loan extends Model
 
             );*/
 
-        LoanTimelineService::record(
+        /*LoanTimelineService::record(
             $this,
             'loan_overdue',
             'Loan marked as overdue and penalty applied',
@@ -666,9 +706,9 @@ class Loan extends Model
             ]
         );
 
-    }
+    }*/
 
-    public static function processOverdues()
+    /*public static function processOverdues()
     {
         $loans = self::whereIn('loan_status', [
 
@@ -684,7 +724,75 @@ class Loan extends Model
                 $loan->applyPenalty();
             }
         }
+    }*/
+
+    public function applyPenalty()
+    {
+        if (!$this->due_date || $this->balance <= 0) {
+            return;
+        }
+
+        $dueDate = \Carbon\Carbon::parse($this->due_date)->startOfDay();
+        $today = \Carbon\Carbon::today();
+
+        if ($today->lte($dueDate)) {
+            return;
+        }
+
+        $rule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $graceDays = $rule ? (int) ($rule->grace_days ?? 0) : 0;
+
+        if ($today->lte($dueDate->copy()->addDays($graceDays))) {
+            return;
+        }
+
+        // Month 1 overdue starts immediately after due_date + grace_days; every 30 days adds another month
+        $daysOverdue = $dueDate->copy()->addDays($graceDays)->diffInDays($today);
+        $overdueMonthsElapsed = (int) floor($daysOverdue / 30) + 1;
+
+        $alreadyAppliedMonths = (int) ($this->penalty_months_applied ?? 0);
+        $monthsToCharge = $overdueMonthsElapsed - $alreadyAppliedMonths;
+
+        if ($monthsToCharge <= 0) {
+            if ($this->loan_status !== 'overdue') {
+                $this->update(['loan_status' => 'overdue']);
+            }
+            return;
+        }
+
+        $penaltyRate = $rule ? (float) ($rule->overdue_penalty_rate ?? 8.0) : 8.0;
+        $basePrincipal = (float) ($this->principal_amount ?? $this->approved_amount ?? $this->amount);
+        $monthlyPenalty = round(($basePrincipal * $penaltyRate) / 100, 2);
+        $additionalPenalty = round($monthlyPenalty * $monthsToCharge, 2);
+
+        $this->update([
+            'loan_status'            => 'overdue',
+            'penalty_amount'         => round(($this->penalty_amount ?? 0) + $additionalPenalty, 2),
+            'penalty_applied'        => true,
+            'penalty_months_applied' => $overdueMonthsElapsed,
+            'balance'                => round($this->balance + $additionalPenalty, 2),
+            'outstanding_balance'    => round($this->balance + $additionalPenalty, 2),
+        ]);
+
+        LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            "Overdue Penalty Applied (Month #{$overdueMonthsElapsed} @ {$penaltyRate}% of Principal): +KES " . number_format($additionalPenalty, 2),
+            ['penalty' => $additionalPenalty, 'months_elapsed' => $overdueMonthsElapsed]
+        );
     }
+
+    public static function processOverdues()
+    {
+        $loans = self::whereIn('loan_status', ['active', 'ongoing', 'overdue'])
+            ->where('balance', '>', 0)
+            ->get();
+
+        foreach ($loans as $loan) {
+            $loan->applyPenalty();
+        }
+    }
+
 
     public function approvedBy()
     {

@@ -301,7 +301,7 @@ class ContributionController extends Controller
         return redirect()->back()->with('success', 'Contribution transaction has been securely logged and audited.');
     }*/
 
-        /**
+    /**
      * STORE CONTRIBUTION WITH CHRONOLOGICAL MONTH ALLOCATION MATRIX
      * ⚡ PERIOD-BY-PERIOD GENERATION METHOD
      */
@@ -406,8 +406,7 @@ class ContributionController extends Controller
                         'penalty' => 0,
                         'due_date' => \Carbon\Carbon::parse($data['period'] . '-01')->endOfMonth(),
                         'status' => 'pending',
-                    ]
-                );
+                    ]);
 
                 // 3. Fire the service engine loop to commit period-by-period splitting ledger rows
                 $engine->applyContribution(
@@ -429,7 +428,7 @@ class ContributionController extends Controller
                 ]);
             }
 
-            // 6. MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL LOAN RESERVES
+            /* 6. MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL LOAN RESERVES
             $lastVaultReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
 
             \DB::table('loan_reserves')->insert([
@@ -445,10 +444,50 @@ class ContributionController extends Controller
                 'created_at' => now(),
                 'updated_at' => now()
             ]);
+        });*/
+
+        // 6. MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL VAULT
+            /*$lastCentralVaultBalance = round(
+                \DB::table('loan_reserves')->where('vault', 'central_vault')->sum('credit')
+                - \DB::table('loan_reserves')->where('vault', 'central_vault')->sum('debit'),
+                2
+            );
+
+            \DB::table('loan_reserves')->insert([
+                'vault'            => 'central_vault',
+                'loan_id'          => null,
+                'repayment_id'     => null,
+                'type'             => 'contribution_deposit',
+                'transaction_code' => $contribution->transaction_code ?? $contribution->receipt_no,
+                'description'      => "CENTRAL CASH DEPOSIT: Capital savings allocation collected from member [{$borrower->firstname} {$borrower->lastname}]. Receipt #" . $contribution->receipt_no,
+                'debit'            => 0,
+                'credit'           => $contribution->amount,
+                'balance'          => round($lastCentralVaultBalance + $contribution->amount, 2),
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);*/
+        
+        // 6. MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL VAULT LEDGER
+            $lastCentralVaultBalance = \DB::table('central_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+
+            \DB::table('central_vault_ledgers')->insert([
+                'type'             => 'contribution_deposit',
+                'transaction_code' => $contribution->transaction_code ?? $contribution->receipt_no,
+                'description'      => "CENTRAL CASH DEPOSIT: Capital savings collected from member [{$borrower->firstname} {$borrower->lastname}]. Receipt #" . $contribution->receipt_no,
+                'debit'            => 0,
+                'credit'           => $contribution->amount,
+                'balance'          => round($lastCentralVaultBalance + $contribution->amount, 2),
+                'user_id'          => \Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
         });
 
         return redirect()->back()->with('success', 'Contribution transaction has been securely logged and audited.');
     }
+
 
 
     /**

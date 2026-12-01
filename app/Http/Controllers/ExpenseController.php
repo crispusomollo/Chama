@@ -36,7 +36,19 @@ class ExpenseController extends Controller
 
         $grossExpensesTotal = Expense::sum('amount');
 
-        return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal'));
+        /*$expensesVaultBalance = round(
+            \DB::table('loan_reserves')->where('vault', 'expenses_vault')->sum('credit')
+            - \DB::table('loan_reserves')->where('vault', 'expenses_vault')->sum('debit'),
+            2
+        );*/
+
+        $expensesVaultBalance = \DB::table('expenses_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+
+        return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal', 'expensesVaultBalance'));
+
+        //return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal', 'expensesVaultBalance'));
+
+        //return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal'));
     }
 
     /*
@@ -89,7 +101,7 @@ class ExpenseController extends Controller
             ->with('success', '✨ Operational expenditure transaction successfully logged and verified.');
     }*/
 
-        /**
+    /**
      * Validate and commit a fresh administrative expenditure entry voucher on disk.
      * 🚀 REFACTORED: Couples outlays directly to central loan reserves to protect cash base formulas.
      */
@@ -113,6 +125,28 @@ class ExpenseController extends Controller
             $attachmentPath = $request->file('attachment')->store('expense_vouchers', 'public');
         }
 
+        // Enforce Expenses Sub-Vault liquidity guardrail
+        /*$expensesVaultBalance = round(
+            \DB::table('loan_reserves')->where('vault', 'expenses_vault')->sum('credit')
+            - \DB::table('loan_reserves')->where('vault', 'expenses_vault')->sum('debit'),
+            2
+        );
+
+        if ((float) $request->amount > $expensesVaultBalance) {
+            return redirect()->back()
+                ->withInput()
+                ->with('error', '⚠️ Insufficient Expenses Sub-Vault Balance (Available: KES ' . number_format($expensesVaultBalance, 2) . '). Please transfer funds from the Central Vault first.');
+        }*/
+
+        $expensesVaultBalance = \DB::table('expenses_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+
+        if ((float) $request->amount > $expensesVaultBalance) {
+            return redirect()->back()
+                ->withInput()
+                ->with('error', '⚠️ Insufficient Expenses Sub-Vault Balance (Available: KES ' . number_format($expensesVaultBalance, 2) . '). Please transfer funds from the Central Vault first.');
+        }
+
+
         // Execute database transaction block to ensure data consistency
         return \DB::transaction(function () use ($request, $attachmentPath) {
             
@@ -129,7 +163,7 @@ class ExpenseController extends Controller
 
             // CO-INTEGRATION: Deduct cash out of the central group funding reserve till table
             $lastVaultBal = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
-            \DB::table('loan_reserves')->insert([
+            /*\DB::table('loan_reserves')->insert([
                 'loan_id'          => null,
                 'repayment_id'     => null,
                 'type'             => 'drawdown',
@@ -141,7 +175,36 @@ class ExpenseController extends Controller
                 'user_id'          => Auth::id() ?? 1,
                 'created_at'       => now(),
                 'updated_at'       => now()
+            ]);*/
+
+            // CO-INTEGRATION: Deduct cash out of the Expenses Sub-Vault
+            /*\DB::table('loan_reserves')->insert([
+                'vault'            => 'expenses_vault',
+                'loan_id'          => null,
+                'repayment_id'     => null,
+                'type'             => 'drawdown',
+                'transaction_code' => strtoupper($request->reference_number ?? 'EXP-VCHR-' . $expense->id),
+                'description'      => "🔴 OPERATIONAL OUTFLOW: Settled Expense Voucher #{$expense->id} [Category: " . strtoupper($expense->category) . "] from Expenses Sub-Vault.",
+                'debit'            => $expense->amount,
+                'credit'           => 0,
+                'balance'          => round($expensesVaultBalance - $expense->amount, 2),
+                'user_id'          => Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now()
+            ]);*/
+
+            \DB::table('expenses_vault_ledgers')->insert([
+                'type'             => 'expense_payout',
+                'transaction_code' => strtoupper($request->reference_number ?? 'EXP-VCHR-' . $expense->id),
+                'description'      => "🔴 OPERATIONAL OUTFLOW: Settled Expense Voucher #{$expense->id} [" . strtoupper($expense->category) . "].",
+                'debit'            => $expense->amount,
+                'credit'           => 0,
+                'balance'          => round($expensesVaultBalance - $expense->amount, 2),
+                'user_id'          => Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
             ]);
+
 
             /* AUTOMATED GENERAL AUDIT TRAILS ENTRY MAPPING
             AuditLog::create([

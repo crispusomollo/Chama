@@ -548,6 +548,11 @@ class LoanController extends Controller
             ];
         })->toArray();
 
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $defaultTermMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
+        $defaultInterestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+        $loanReserveAvailable = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+
         return view('loans.index', compact(
             'applications', 'reviewQueue', 'activeLoans', 'overdueLoans', 'completedLoans', 
             'borrowers', 'chamaBorrowersJson', // 🚀 INJECTED CLEANLY INTO VIEWS PAYLOADS
@@ -555,7 +560,8 @@ class LoanController extends Controller
             'totalDisbursed', 'totalRecovered', 'collectionRate', 'performingLoans', 'nonPerformingLoans', 'totalPenalties',
             'totalPortfolio', 'portfolioValue', 'totalOutstanding', 'currentLoans', 'days30', 'days60', 'days90', 'days90plus',
             'amount30', 'amount60', 'amount90', 'amount90plus', 'applicationsTrend', 'disbursementsTrend', 'repaymentsTrend',
-            'topBorrowers', 'largestOutstanding', 'upcomingDueLoans', 'recentRepayments'
+            'topBorrowers', 'largestOutstanding', 'upcomingDueLoans', 'recentRepayments',
+            'defaultTermMonths', 'defaultInterestRate', 'loanReserveAvailable'
         ));
 
 
@@ -912,21 +918,34 @@ class LoanController extends Controller
         | FINANCIAL CALCULATION MAPS
         |--------------------------------------------------------------------------
         */
+        //$principal = (float) $request->amount;
+        //$interestRate = 8.0; 
+        //$durationMonths = (int) $request->duration_months;
+        //$loanDate = \Carbon\Carbon::parse($request->loan_date);
+
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
         $principal = (float) $request->amount;
-        $interestRate = 8.0; 
-        $durationMonths = (int) $request->duration_months;
+        $interestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+        $maxMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
+        $durationMonths = min($maxMonths, max(1, (int) ($request->duration_months ?? $maxMonths)));
         $loanDate = \Carbon\Carbon::parse($request->loan_date);
 
-        $interestAmount = ($principal * $interestRate) / 100;
-        $totalPayable = $principal + $interestAmount;
-        $monthlyInstallment = $totalPayable / $durationMonths;
+        //$interestAmount = ($principal * $interestRate) / 100;
+        //$totalPayable = $principal + $interestAmount;
+        //$monthlyInstallment = $totalPayable / $durationMonths;
+
+        // Upfront interest deduction: e.g. KES 10,000 @ 8% => KES 800 interest, KES 9,200 disbursed, KES 10,000 owed
+        $interestAmount = round(($principal * $interestRate) / 100, 2);
+        $netDisbursed = round($principal - $interestAmount, 2);
+        $totalPayable = $principal;
+        $monthlyInstallment = round($totalPayable / $durationMonths, 2);
 
         /*
         |--------------------------------------------------------------------------
         | CREATE LOAN APPLICATION WITH CALCULATED VALUES MATRIX
         |--------------------------------------------------------------------------
         */
-        $loan = Loan::create([
+        /*$loan = Loan::create([
             'borrower_id'           => $request->borrower_id,
             'requested_amount'      => $principal,
             'approved_amount'       => $principal,
@@ -942,6 +961,27 @@ class LoanController extends Controller
             'balance'               => $totalPayable,
             'credit_score'          => $assessment['score'],          
             'system_recommendation' => $assessment['recommendation'], 
+            'application_status'    => 'pending',
+            'loan_status'           => 'not_disbursed',
+        ]);*/
+
+        $loan = Loan::create([
+            'borrower_id'           => $request->borrower_id,
+            'requested_amount'      => $principal,
+            'approved_amount'       => $principal,
+            'net_disbursed_amount'  => $netDisbursed,
+            'amount'                => $principal,
+            'principal_amount'      => $principal,
+            'interest_rate'         => $interestRate,
+            'interest_amount'       => $interestAmount,
+            'duration_months'       => $durationMonths,
+            'loan_date'             => $loanDate,
+            'due_date'              => $loanDate->copy()->addMonths($durationMonths),
+            'total_payable'         => $totalPayable,
+            'monthly_installment'   => $monthlyInstallment,
+            'balance'               => $totalPayable,
+            'credit_score'          => $assessment['score'],
+            'system_recommendation' => $assessment['recommendation'],
             'application_status'    => 'pending',
             'loan_status'           => 'not_disbursed',
         ]);
@@ -1035,13 +1075,20 @@ class LoanController extends Controller
         | RE-CALCULATE FINANCIAL INSTALLMENTS MATRICES FOR AMENDMENTS
         |--------------------------------------------------------------------------
         */
-        $interestRate = 8.0; // Fixed rate configuration
-        $interestAmount = ($finalApprovedAmount * $interestRate) / 100;
-        $totalPayable = $finalApprovedAmount + $interestAmount;
-        $monthlyInstallment = $totalPayable / $loan->duration_months;
+        //$interestRate = 8.0; // Fixed rate configuration
+        //$interestAmount = ($finalApprovedAmount * $interestRate) / 100;
+        //$totalPayable = $finalApprovedAmount + $interestAmount;
+        //$monthlyInstallment = $totalPayable / $loan->duration_months;
+
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $interestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+        $interestAmount = round(($finalApprovedAmount * $interestRate) / 100, 2);
+        $netDisbursed = round($finalApprovedAmount - $interestAmount, 2);
+        $totalPayable = $finalApprovedAmount;
+        $monthlyInstallment = round($totalPayable / max(1, (int) $loan->duration_months), 2);
 
         // Force update the state parameters array
-        $loan->update([
+        /*$loan->update([
             'application_status'   => 'approved',
             'amount'               => $finalApprovedAmount, // Sets the actual principal to disburse
             'approved_amount'      => $finalApprovedAmount,
@@ -1052,6 +1099,22 @@ class LoanController extends Controller
             'reviewer_notes'       => $request->action_note,
             'reviewed_by'          => auth()->id(),
             'reviewed_at'          => now()
+        ]);*/
+
+        $loan->update([
+            'application_status'   => 'approved',
+            'amount'               => $finalApprovedAmount,
+            'approved_amount'      => $finalApprovedAmount,
+            'net_disbursed_amount' => $netDisbursed,
+            'principal_amount'     => $finalApprovedAmount,
+            'interest_rate'        => $interestRate,
+            'interest_amount'      => $interestAmount,
+            'total_payable'        => $totalPayable,
+            'monthly_installment'  => $monthlyInstallment,
+            'balance'              => $totalPayable,
+            'reviewer_notes'       => $request->action_note,
+            'reviewed_by'          => auth()->id(),
+            'reviewed_at'          => now(),
         ]);
 
         /* AUDIT TRAIL ENTRY: Loan Rejected
@@ -1281,13 +1344,22 @@ class LoanController extends Controller
         | the transaction row cleanly onto the loan_reserves table disk.
         |--------------------------------------------------------------------------
         */
-        $lastReserveBalance = \DB::table('loan_reserves')
+        /*$lastReserveBalance = \DB::table('loan_reserves')
             ->orderBy('id', 'desc')
             ->value('balance') ?? 0;
 
-        $newReserveBalance = round($lastReserveBalance - $loan->amount, 2);
+        $newReserveBalance = round($lastReserveBalance - $loan->amount, 2);*/
 
-        \DB::table('loan_reserves')->insert([
+        $netDisbursed = (float) ($loan->net_disbursed_amount ?? round($loan->amount - $loan->interest_amount, 2));
+        $lastReserveBalance = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+
+        if ($netDisbursed > $lastReserveBalance) {
+            return back()->with('error', '⚠️ Insufficient Loan Funding Reserve (Available: KES ' . number_format($lastReserveBalance, 2) . ', Required: KES ' . number_format($netDisbursed, 2) . '). Transfer funds from Central Vault first.');
+        }
+
+        $newReserveBalance = round($lastReserveBalance - $netDisbursed, 2);
+
+        /*\DB::table('loan_reserves')->insert([
             'loan_id'          => $loan->id,
             'repayment_id'     => null,
             'type'             => 'disbursement',
@@ -1299,6 +1371,23 @@ class LoanController extends Controller
             'user_id'          => auth()->id(), // Ties the disbursement to the active officer
             'created_at'       => now(),
             'updated_at'       => now()
+        ]);*/
+
+        \DB::table('loan_reserves')->insert([
+            'loan_id'             => $loan->id,
+            'repayment_id'        => null,
+            'type'                => 'disbursement',
+            'transaction_code'    => $request->transaction_code ?? null,
+            'description'         => "Net Loan Disbursement of KES " . number_format($netDisbursed, 2) . " (Loan Face Value: KES " . number_format($loan->amount, 2) . ", Upfront Interest Retained: KES " . number_format($loan->interest_amount, 2) . ") to " . $loan->borrower->full_name . ".",
+            'debit'               => $netDisbursed,
+            'credit'              => 0,
+            'principal_component' => $netDisbursed,
+            'interest_component'  => (float) $loan->interest_amount,
+            'fines_component'     => 0,
+            'balance'             => $newReserveBalance,
+            'user_id'             => auth()->id(),
+            'created_at'          => now(),
+            'updated_at'          => now(),
         ]);
 
         /*
@@ -1306,11 +1395,20 @@ class LoanController extends Controller
         | DISBURSE
         |--------------------------------------------------------------------------
         */
-        $loan->update([
+        /*$loan->update([
             'loan_status'       => 'active',
             'disbursed_at'      => now(),
             'disbursement_date' => now()->format('Y-m-d'),
             'disbursed_by'      => auth()->id(),
+        ]);*/
+
+        $loan->update([
+            'loan_status'          => 'active',
+            'net_disbursed_amount' => $netDisbursed,
+            'disbursed_at'         => now(),
+            'disbursement_date'    => now()->format('Y-m-d'),
+            'due_date'             => now()->addMonths(max(1, (int) $loan->duration_months))->format('Y-m-d'),
+            'disbursed_by'         => auth()->id(),
         ]);
 
         // After capital changes hands and cash leaves the Chama account drawer pool...
@@ -2034,7 +2132,7 @@ public function exportArrears(Request $request)
 /**
  * 🔥 NEW: Export the Latest Repayments History into your configured Excel format.
  */
-public function exportRepaymentsHistory(Request $request)
+/*public function exportRepaymentsHistory(Request $request)
 {
     $search = $request->input('search');
     $query = \App\Models\Repayment::with('loan.borrower');
@@ -2054,7 +2152,55 @@ public function exportRepaymentsHistory(Request $request)
         'Content-Type' => 'application/vnd.ms-excel',
         'Cache-Control' => 'max-age=0'
     ]);
-}
+}*/
+
+    public function exportRepaymentsHistory(Request $request)
+    {
+        $query = \App\Models\Repayment::with('loan.borrower');
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->whereHas('loan.borrower', function ($q) use ($search) {
+                $q->where('firstname', 'like', "%{$search}%")
+                  ->orWhere('lastname', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('method')) {
+            $query->where('payment_method', $request->method);
+        }
+
+        $repayments = $query->orderBy('payment_date', 'desc')->get();
+        $currencyBase = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        $csvRows = [];
+        $csvRows[] = '"CHAMA REPAYMENT COLLECTION AUDIT LOG"';
+        $csvRows[] = '"Generated: ' . date('Y-m-d H:i') . ' | Denomination Base: ' . $currencyBase . '"';
+        $csvRows[] = '';
+        $csvRows[] = "Payment Date,Loan Ref ID,Member Full Name,Total Paid ({$currencyBase}),Principal Recovered ({$currencyBase}),Interest Collected ({$currencyBase}),Fines Collected ({$currencyBase}),Payment Method,Receipt Ref";
+
+        foreach ($repayments as $rep) {
+            $csvRows[] = [
+                '"' . $rep->payment_date . '"',
+                '"#LN-' . str_pad($rep->loan_id, 5, '0', STR_PAD_LEFT) . '"',
+                '"' . ($rep->loan->borrower->full_name ?? 'Unknown') . '"',
+                $rep->amount,
+                $rep->principal_paid ?? 0,
+                $rep->interest_paid ?? 0,
+                $rep->fines_paid ?? 0,
+                strtoupper($rep->payment_method),
+                '"' . ($rep->transaction_code ?? 'N/A') . '"',
+            ];
+        }
+
+        $csvContent = implode("\n", array_map(fn($r) => is_array($r) ? implode(',', $r) : $r, $csvRows));
+
+        return response()->streamDownload(fn() => print($csvContent), 'Chama_Repayments_Audit_' . date('Y-m-d') . '.csv', [
+            'Content-Type' => 'text/csv',
+            'Cache-Control' => 'max-age=0',
+        ]);
+    }
+
 
 
 /*

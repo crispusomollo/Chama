@@ -229,7 +229,7 @@ class ReportController extends Controller
 
 
 
-            /**
+    /**
      * Compute and display Chama capital pools metrics and 12-month analytics.
      */
     public function index(Request $request)
@@ -292,7 +292,48 @@ class ReportController extends Controller
         $globalCollectionRate = $totalDisbursedFunds > 0 ? ($totalRecoveredFunds / $totalDisbursedFunds) * 100 : 0;
 
         // RESERVE pool liquidity statistics to metrics view array mapping
-        $loanReserveLiquidityPool = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+        //$loanReserveLiquidityPool = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
+
+        // Fix Loan Reserve Liquidity calculation (sum credits minus debits)
+        $loanReserveLiquidityPool = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+
+        // Selected Year & Month filter for Revenue Breakdown (Interest vs. Fines)
+        $reportYear  = (int) $request->input('year', date('Y'));
+        $reportMonth = $request->input('month'); // Optional YYYY-MM filter
+
+        $repaymentRevQuery = Repayment::when($borrowerId, fn($q) => $q->whereHas('loan', fn($l) => $l->where('borrower_id', $borrowerId)))
+            ->whereYear('payment_date', $reportYear);
+
+        if ($reportMonth) {
+            $repaymentRevQuery->where('payment_date', 'like', "{$reportMonth}%");
+        }
+
+        $totalInterestCollectedPeriod  = round((clone $repaymentRevQuery)->sum('interest_paid'), 2);
+        $totalFinesCollectedPeriod     = round((clone $repaymentRevQuery)->sum('fines_paid'), 2);
+        $totalPrincipalRecoveredPeriod = round((clone $repaymentRevQuery)->sum('principal_paid'), 2);
+
+        // 12-Month Interest vs. Fines Breakdown Table for the selected year
+        $monthlyRevenueBreakdown = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $ym = sprintf('%04d-%02d', $reportYear, $m);
+            $mQuery = Repayment::when($borrowerId, fn($q) => $q->whereHas('loan', fn($l) => $l->where('borrower_id', $borrowerId)))
+                ->where('payment_date', 'like', "{$ym}%");
+            $monthlyRevenueBreakdown[] = (object)[
+                'month_label' => Carbon::parse($ym . '-01')->format('M Y'),
+                'ym'          => $ym,
+                'principal'   => round((clone $mQuery)->sum('principal_paid'), 2),
+                'interest'    => round((clone $mQuery)->sum('interest_paid'), 2),
+                'fines'       => round((clone $mQuery)->sum('fines_paid'), 2),
+                'total'       => round((clone $mQuery)->sum('amount'), 2),
+            ];
+        }
+
+        // Collectible Yield Projection from current Loan Reserve liquidity
+        $activeRule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $policyInterestRate = $activeRule ? (float) ($activeRule->interest_rate ?? 8.0) : 8.0;
+        $rateDec = $policyInterestRate / 100;
+        $projectedMaxLoanBook = ($rateDec > 0 && $rateDec < 1) ? round($loanReserveLiquidityPool / (1 - $rateDec), 2) : $loanReserveLiquidityPool;
+        $projectedCollectibleInterest = round($projectedMaxLoanBook - $loanReserveLiquidityPool, 2);
 
 
         $chartLabels = array_map(function($month) {
@@ -424,7 +465,12 @@ class ReportController extends Controller
             
             // 🔥 Passed down the 3 new metrics safely to the frontend view grid
             'averageTurnaroundDays', 'welfareLossRatio', 'averageSavingsPerMember',
-            'loanReserveLiquidityPool'
+            'loanReserveLiquidityPool',
+
+            'reportYear', 'reportMonth', 'totalInterestCollectedPeriod', 'totalFinesCollectedPeriod',
+            'totalPrincipalRecoveredPeriod', 'monthlyRevenueBreakdown', 'policyInterestRate',
+            'projectedMaxLoanBook', 'projectedCollectibleInterest'
+
         ));
     }
 
@@ -511,7 +557,7 @@ class ReportController extends Controller
     /**
      * Excel file download processor pipeline with advanced metrics lines.
      */
-    public function exportExcel(Request $request)
+    /*public function exportExcel(Request $request)
     {
         $data = $this->getRawReportDataset($request);
         $csvRows = [];
@@ -538,9 +584,39 @@ class ReportController extends Controller
         return response()->streamDownload(fn() => print(implode("\n", $csvRows)), 'Chama_Financial_Report_' . date('Y-m-d') . '.csv', [
             'Content-Type' => 'text/csv', 'Cache-Control' => 'max-age=0'
         ]);
+    }*/
+
+
+        public function exportExcel(Request $request)
+    {
+        $data = $this->getRawReportDataset($request);
+        $csvRows = [];
+        
+        $csvRows[] = '"' . strtoupper($data['brandingTitle']) . '"';
+        $csvRows[] = '"' . $data['reportScopeLabel'] . ' | Base Denomination: ' . $data['currency'] . '"';
+        $csvRows[] = ''; 
+        
+        $csvRows[] = "Financial Account Ledger Category Sector,Reconciled Balanced Position Status";
+        $csvRows[] = '"Gross Cumulative Member Shares Savings","' . $data['currency'] . ' ' . number_format($data['totalSharesSavings'], 2, '.', '') . '"';
+        $csvRows[] = '"Insurance/Welfare Available Net Pool Balance","' . $data['currency'] . ' ' . number_format($data['totalInsurancePool'], 2, '.', '') . '"';
+        $csvRows[] = '"Total Approved Welfare Deductions Payouts","' . $data['currency'] . ' ' . number_format($data['totalWelfarePayouts'], 2, '.', '') . '"';
+        $csvRows[] = '"Total Disbursed Loan Principal Capital","' . $data['currency'] . ' ' . number_format($data['totalDisbursedFunds'], 2, '.', '') . '"';
+        $csvRows[] = '"Total Installments Capital Recovered","' . $data['currency'] . ' ' . number_format($data['totalRecoveredFunds'], 2, '.', '') . '"';
+        $csvRows[] = '"Loan Principal Recovered (' . $data['revenuePeriodLabel'] . ')","' . $data['currency'] . ' ' . number_format($data['totalPrincipalRecovered'], 2, '.', '') . '"';
+        $csvRows[] = '"Loan Interest Collected (' . $data['revenuePeriodLabel'] . ')","' . $data['currency'] . ' ' . number_format($data['totalInterestCollected'], 2, '.', '') . '"';
+        $csvRows[] = '"Loan Fines / Penalties Collected (' . $data['revenuePeriodLabel'] . ')","' . $data['currency'] . ' ' . number_format($data['totalFinesCollected'], 2, '.', '') . '"';
+        $csvRows[] = '"Projected Collectible Interest from Reserve","' . $data['currency'] . ' ' . number_format($data['projectedCollectibleInterest'], 2, '.', '') . '"';
+        $csvRows[] = '"Active Outstanding Portfolio Debt Risk","' . $data['currency'] . ' ' . number_format($data['activePortfolioRisk'], 2, '.', '') . '"';
+        $csvRows[] = '"Portfolio at Risk Rate (PAR %)","' . number_format($data['portfolioAtRiskRate'], 1) . '%"';
+        $csvRows[] = '"Global Capital Collection Rate","' . number_format($data['globalCollectionRate'], 1) . '%"';
+        $csvRows[] = '"Average Loan Disbursement Velocity","' . number_format($data['averageTurnaroundDays'], 1) . ' Days"';
+        $csvRows[] = '"Welfare Claim Loss Ratio","' . number_format($data['welfareLossRatio'], 1) . '%"';
+        $csvRows[] = '"Mean Savings Density Equity Value","' . $data['currency'] . ' ' . number_format($data['averageSavingsPerMember'], 2, '.', '') . '"';
+
+        return response()->streamDownload(fn() => print(implode("\n", $csvRows)), 'Chama_Financial_Report_' . date('Y-m-d') . '.csv', [
+            'Content-Type' => 'text/csv', 'Cache-Control' => 'max-age=0'
+        ]);
     }
-
-
 
 
     /*
@@ -629,10 +705,10 @@ class ReportController extends Controller
     }*/
 
 
-        /**
+    /**
      * Central data map provider for both document export layouts.
      */
-    private function getRawReportDataset(Request $request)
+    /*private function getRawReportDataset(Request $request)
     {
         $borrowerId = $request->get('borrower_id');
         $member = $borrowerId ? \App\Models\Borrower::find($borrowerId) : null;
@@ -685,8 +761,76 @@ class ReportController extends Controller
             'averageTurnaroundDays'  => $averageTurnaroundDays,
             'welfareLossRatio'       => $welfareLossRatio,
             'averageSavingsPerMember'=> $averageSavingsPerMember,
+            
+        ];
+    }*/
+
+        private function getRawReportDataset(Request $request)
+    {
+        $borrowerId  = $request->get('borrower_id');
+        $reportYear  = (int) $request->input('year', date('Y'));
+        $reportMonth = $request->input('month');
+        $member      = $borrowerId ? \App\Models\Borrower::find($borrowerId) : null;
+
+        $totalRegisteredMembers = \App\Models\Borrower::count();
+        $grossWelfareCollections = \App\Models\InsuranceLedger::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->sum('credit');
+        $totalWelfarePayouts = \App\Models\WelfareClaim::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->where('status', 'approved')->sum('amount_approved');
+
+        $totalSharesSavings  = \App\Models\ShareLedger::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->sum('credit');
+        $totalDisbursedFunds = \App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->sum('amount');
+        $totalRecoveredFunds = \App\Models\Repayment::when($borrowerId, fn($q) => $q->whereHas('loan', fn($l) => $l->where('borrower_id', $borrowerId)))->sum('amount');
+
+        // Distinct Interest vs. Fines vs. Principal Breakdown for selected Year/Month
+        $revQuery = \App\Models\Repayment::when($borrowerId, fn($q) => $q->whereHas('loan', fn($l) => $l->where('borrower_id', $borrowerId)))
+            ->whereYear('payment_date', $reportYear);
+        if ($reportMonth) {
+            $revQuery->where('payment_date', 'like', "{$reportMonth}%");
+        }
+
+        $totalPrincipalRecovered = round((clone $revQuery)->sum('principal_paid'), 2);
+        $totalInterestCollected  = round((clone $revQuery)->sum('interest_paid'), 2);
+        $totalFinesCollected     = round((clone $revQuery)->sum('fines_paid'), 2);
+
+        // Projected Collectible Interest from current Loan Reserve liquidity
+        $loanReserveLiquidity = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+        $activeRule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $policyRate = $activeRule ? (float) ($activeRule->interest_rate ?? 8.0) : 8.0;
+        $rateDec = $policyRate / 100;
+        $projectedLoanBook = ($rateDec > 0 && $rateDec < 1) ? round($loanReserveLiquidity / (1 - $rateDec), 2) : $loanReserveLiquidity;
+        $projectedCollectibleInterest = round($projectedLoanBook - $loanReserveLiquidity, 2);
+
+        $averageTurnaroundDays = \App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))
+            ->where('application_status', 'approved')->whereNotNull('disbursement_date')->whereNotNull('created_at')
+            ->selectRaw("AVG(julianday(disbursement_date) - julianday(created_at)) as avg_days")->value('avg_days') ?? 0;
+
+        $welfareLossRatio = $grossWelfareCollections > 0 ? ($totalWelfarePayouts / $grossWelfareCollections) * 100 : 0;
+        $averageSavingsPerMember = $borrowerId ? $totalSharesSavings : ($totalRegisteredMembers > 0 ? ($totalSharesSavings / $totalRegisteredMembers) : 0);
+
+        return [
+            'brandingTitle'                => \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA GENERAL FINANCIAL STATEMENT',
+            'reportScopeLabel'             => $member ? "INDIVIDUAL FINANCIAL SUMMARY STATEMENT: {$member->full_name}" : "GROUP RECONCILED GENERAL AUDIT BALANCE STATEMENT",
+            'revenuePeriodLabel'           => $reportMonth ?: "Year {$reportYear}",
+            'currency'                     => \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES',
+            'totalMembers'                 => $totalRegisteredMembers,
+            'unpaidPenalties'              => \App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->whereIn('loan_status', ['active', 'ongoing', 'overdue'])->sum('penalty_amount'),
+            'totalSharesSavings'           => $totalSharesSavings,
+            'totalInsurancePool'           => $grossWelfareCollections - $totalWelfarePayouts,
+            'totalWelfarePayouts'          => $totalWelfarePayouts,
+            'totalDisbursedFunds'          => $totalDisbursedFunds,
+            'totalRecoveredFunds'          => $totalRecoveredFunds,
+            'totalPrincipalRecovered'      => $totalPrincipalRecovered,
+            'totalInterestCollected'       => $totalInterestCollected,
+            'totalFinesCollected'          => $totalFinesCollected,
+            'projectedCollectibleInterest' => $projectedCollectibleInterest,
+            'globalCollectionRate'         => $totalDisbursedFunds > 0 ? round(($totalRecoveredFunds / $totalDisbursedFunds) * 100, 1) : 0,
+            'activePortfolioRisk'          => \App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->whereIn('loan_status', ['active', 'ongoing', 'overdue'])->sum('balance'),
+            'portfolioAtRiskRate'          => \App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->whereIn('loan_status', ['active', 'ongoing', 'overdue'])->sum('balance') > 0
+                ? (\App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->where('loan_status', 'overdue')->sum('balance') / \App\Models\Loan::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))->whereIn('loan_status', ['active', 'ongoing', 'overdue'])->sum('balance')) * 100
+                : 0,
+            'averageTurnaroundDays'        => $averageTurnaroundDays,
+            'welfareLossRatio'             => $welfareLossRatio,
+            'averageSavingsPerMember'      => $averageSavingsPerMember,
         ];
     }
-
 
 }

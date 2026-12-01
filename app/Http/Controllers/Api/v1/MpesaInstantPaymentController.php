@@ -165,8 +165,8 @@ class MpesaInstantPaymentController extends Controller
             ]);
 
             // C. 🏆 UPDATE MASTER CORES RESERVE LEDGER (GUARANTEES DASHBOARD REMAINS RECONCILED GREEN) [source: 2]
-            $lastVaultBal = DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
-            DB::table('loan_reserves')->insert([
+            $lastVaultBal = DB::table('central_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+            DB::table('central_vault_ledgers')->insert([
                 'loan_id'          => null,
                 'repayment_id'     => null,
                 'type'             => 'contribution_deposit', // Captured instantly by financialsIndex equations [source: 2]

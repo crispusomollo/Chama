@@ -260,16 +260,26 @@ class DashboardController extends Controller
     /**
      * 🟢 SHOW LOAN APPLICATION FORM
      */
-    public function showLoanApplicationForm()
+    /*public function showLoanApplicationForm()
     {
         $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
         return view('dashboards.portal.apply_loan', compact('currency'));
+    }*/
+
+    public function showLoanApplicationForm()
+    {
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $defaultTermMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
+        $defaultInterestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+
+        return view('dashboards.portal.apply_loan', compact('currency', 'defaultTermMonths', 'defaultInterestRate'));
     }
 
     /**
      * 🔵 SUBMIT LOAN APPLICATION FORM TO THE QUEUE (CORRECTED METADATA RECONCILIATION)
      */
-    public function submitLoanApplication(\Illuminate\Http\Request $request)
+    /*public function submitLoanApplication(\Illuminate\Http\Request $request)
     {
         $request->validate([
             'amount' => 'required|numeric|min:500',
@@ -297,6 +307,52 @@ class DashboardController extends Controller
         ]);
 
         return redirect()->route('dashboard')->with('success', '🚀 Loan application submitted successfully! It is now awaiting vetting by the credit committee.');
+    }*/
+
+    public function submitLoanApplication(\Illuminate\Http\Request $request)
+    {
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $maxMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
+        $interestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+
+        $request->validate([
+            'amount'          => 'required|numeric|min:500',
+            'duration_months' => 'required|integer|min:1|max:' . $maxMonths,
+            'purpose'         => 'required|string|max:255',
+        ]);
+
+        $borrower = \App\Models\Borrower::where('email', auth()->user()->email)->first();
+        if (!$borrower) {
+            return redirect()->route('dashboard')->with('error', 'Sync Error: Profile unlinked.');
+        }
+
+        $principal = (float) $request->amount;
+        $durationMonths = (int) $request->duration_months;
+        $interestAmount = round(($principal * $interestRate) / 100, 2);
+        $netDisbursed = round($principal - $interestAmount, 2);
+        $totalPayable = $principal;
+        $loanDate = now();
+
+        \App\Models\Loan::create([
+            'borrower_id'          => $borrower->id,
+            'requested_amount'     => $principal,
+            'approved_amount'      => $principal,
+            'net_disbursed_amount' => $netDisbursed,
+            'amount'               => $principal,
+            'principal_amount'     => $principal,
+            'interest_rate'        => $interestRate,
+            'interest_amount'      => $interestAmount,
+            'duration_months'      => $durationMonths,
+            'loan_date'            => $loanDate->toDateString(),
+            'due_date'             => $loanDate->copy()->addMonths($durationMonths)->toDateString(),
+            'total_payable'        => $totalPayable,
+            'monthly_installment'  => round($totalPayable / $durationMonths, 2),
+            'balance'              => $totalPayable,
+            'application_status'   => 'pending',
+            'loan_status'          => 'not_disbursed',
+        ]);
+
+        return redirect()->route('dashboard')->with('success', '🚀 Loan application submitted successfully! Net disbursable amount after ' . $interestRate . '% upfront interest: ' . ($currency ?? 'KES') . ' ' . number_format($netDisbursed, 2) . '.');
     }
 
 

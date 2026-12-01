@@ -40,7 +40,7 @@ class LedgerController extends Controller
         // ==========================================================================
         // 🧮 UNIFIED INFLOWS MATRIX LOGIC (PURE MASTER LEDGER ENTRIES)
         // ==========================================================================
-        $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
+        /*$boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
         $totalContributionsInVault = DB::table('loan_reserves')->where('type', 'contribution_deposit')->sum('credit');
         $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
         
@@ -68,9 +68,10 @@ class LedgerController extends Controller
         $totalInvestmentReturns = DB::table('investment_ledger_entries')
             ->where('transaction_type', 'dividend_return')
             ->sum('amount');*/
-                // 🚀 INJECTED INVESTMENT PARAMETERS WORKSPACE (DEFENSIVE SCHEMA CHECK)
+        
+        // 🚀 INJECTED INVESTMENT PARAMETERS WORKSPACE (DEFENSIVE SCHEMA CHECK)
         // ==========================================================================
-        $totalInvestmentOutlays = 0.00;
+        /*$totalInvestmentOutlays = 0.00;
         $totalInvestmentReturns = 0.00;
 
         // Verify if your investment migration file has actively mounted the table structure on disk
@@ -106,7 +107,7 @@ class LedgerController extends Controller
         // FIXED: Remove the duplicate investment yield parameter wrapper.
         // Because $grossInflowsPool already tracks the investment returns via loan_reserves,
         // adding it here creates an artificial 5,000 KES duplication delta mismatch.
-        $computedSystemCashBookBase = round(
+        /*$computedSystemCashBookBase = round(
             $grossInflowsPool - $grossOutflowsPool, 
             2
         );
@@ -127,8 +128,217 @@ class LedgerController extends Controller
             'computedSystemCashBookBase', 'currentVaultReserveBalance', 'reconciliationVarianceDelta',
             'totalRetainedGroupEarnings', 'boardSeedCapitalInjection', 'grossInflowsPool', 'grossOutflowsPool',
             'totalInvestmentOutlays', 'totalInvestmentReturns'
+        ));*/
+
+        // ==========================================================================
+        // 🧮 UNIFIED INFLOWS & OUTFLOWS MATRIX (PURE CASH BASIS ACROSS ALL VAULTS)
+        // ==========================================================================
+        /*$boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
+        $totalContributionsInVault = DB::table('loan_reserves')->where('type', 'contribution_deposit')->sum('credit');
+        $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
+        $grossInflowsPool = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
+
+        // Gross Outflows = Net Loan Disbursements + Expenses + Welfare Claims Payouts
+        $totalLoansDisbursedOut = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
+        $totalDrawdownsIssued   = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
+        $grossOutflowsPool = round($totalLoansDisbursedOut + $totalDrawdownsIssued, 2);
+
+        // Live Individual Sub-Vault Liquidity Balances
+        $centralVaultBalance = round(
+            DB::table('loan_reserves')->where('vault', 'central_vault')->sum('credit')
+            - DB::table('loan_reserves')->where('vault', 'central_vault')->sum('debit'),
+            2
+        );
+        $loanReserveBalance = round(
+            DB::table('loan_reserves')->where('vault', 'loan_reserve')->sum('credit')
+            - DB::table('loan_reserves')->where('vault', 'loan_reserve')->sum('debit'),
+            2
+        );
+        $expensesVaultBalance = round(
+            DB::table('loan_reserves')->where('vault', 'expenses_vault')->sum('credit')
+            - DB::table('loan_reserves')->where('vault', 'expenses_vault')->sum('debit'),
+            2
+        );
+
+        $currentVaultReserveBalance = round($centralVaultBalance + $loanReserveBalance + $expensesVaultBalance, 2);
+        $computedSystemCashBookBase = round($grossInflowsPool - $grossOutflowsPool, 2);
+        $reconciliationVarianceDelta = round($computedSystemCashBookBase - $currentVaultReserveBalance, 2);
+
+        $totalInvestmentOutlays = 0.00;
+        $totalInvestmentReturns = 0.00;
+        if (\Illuminate\Support\Facades\Schema::hasTable('investment_ledger_entries')) {
+            $totalInvestmentOutlays = DB::table('investment_ledger_entries')->where('transaction_type', 'capital_outlay')->sum('amount');
+            $totalInvestmentReturns = DB::table('investment_ledger_entries')->where('transaction_type', 'dividend_return')->sum('amount');
+        }
+
+        $totalRetainedGroupEarnings = DB::table('retained_earnings_ledger')->orderBy('id', 'desc')->value('running_balance') ?? 0.00;
+
+        return view('financials.index', compact(
+            'grossSharesCredited', 'grossSharesDebited', 'netSharesInPool',
+            'grossInsCredited', 'grossInsDebited', 'netInsuranceInPool',
+            'computedSystemCashBookBase', 'currentVaultReserveBalance', 'reconciliationVarianceDelta',
+            'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance',
+            'totalRetainedGroupEarnings', 'boardSeedCapitalInjection', 'grossInflowsPool', 'grossOutflowsPool',
+            'totalInvestmentOutlays', 'totalInvestmentReturns'
+        ));*/
+
+                // 1. GROSS SYSTEM INFLOWS POOL (Member Contributions + External Board Injections + Loan Repayments)
+        $totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
+        $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
+        $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
+        $grossInflowsPool = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
+
+        // 2. GROSS SYSTEM OUTFLOWS POOL (Net Loan Disbursements + Expenses Paid + Welfare Claims Paid)
+        $totalLoansDisbursedOut = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
+        $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
+        $totalExpensesPaidOut   = DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit');
+        $totalWelfarePaidOut    = DB::table('central_vault_ledgers')->where('type', 'welfare_payout')->sum('debit');
+        $grossOutflowsPool = round($totalLoansDisbursedOut + $totalLoanDrawdowns + $totalExpensesPaidOut + $totalWelfarePaidOut, 2);
+
+        // 3. INDIVIDUAL DEDICATED VAULT BALANCES
+        $centralVaultBalance  = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $loanReserveBalance   = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+        $expensesVaultBalance = round(DB::table('expenses_vault_ledgers')->sum('credit') - DB::table('expenses_vault_ledgers')->sum('debit'), 2);
+
+        $currentVaultReserveBalance  = round($centralVaultBalance + $loanReserveBalance + $expensesVaultBalance, 2);
+        $computedSystemCashBookBase  = round($grossInflowsPool - $grossOutflowsPool, 2);
+        $reconciliationVarianceDelta = round($computedSystemCashBookBase - $currentVaultReserveBalance, 2);
+
+        $totalInvestmentOutlays = 0.00;
+        $totalInvestmentReturns = 0.00;
+        if (\Illuminate\Support\Facades\Schema::hasTable('investment_ledger_entries')) {
+            $totalInvestmentOutlays = DB::table('investment_ledger_entries')->where('transaction_type', 'capital_outlay')->sum('amount');
+            $totalInvestmentReturns = DB::table('investment_ledger_entries')->where('transaction_type', 'dividend_return')->sum('amount');
+        }
+
+        $totalRetainedGroupEarnings = DB::table('retained_earnings_ledger')->orderBy('id', 'desc')->value('running_balance') ?? 0.00;
+
+        return view('financials.index', compact(
+            'grossSharesCredited', 'grossSharesDebited', 'netSharesInPool',
+            'grossInsCredited', 'grossInsDebited', 'netInsuranceInPool',
+            'computedSystemCashBookBase', 'currentVaultReserveBalance', 'reconciliationVarianceDelta',
+            'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance',
+            'totalRetainedGroupEarnings', 'boardSeedCapitalInjection', 'grossInflowsPool', 'grossOutflowsPool',
+            'totalInvestmentOutlays', 'totalInvestmentReturns'
         ));
+
     }
+
+    /**
+     * Transfer liquidity internally from Central Vault to Loan Reserve or Expenses Sub-Vault.
+     */
+    /*public function transferVaultFunds(Request $request)
+    {
+        $data = $request->validate([
+            'destination_vault' => 'required|in:loan_reserve,expenses_vault',
+            'amount'            => 'required|numeric|min:1',
+            'transaction_code'  => 'nullable|string|max:50',
+            'description'       => 'required|string|min:4|max:255',
+        ]);
+
+        $centralAvailable = round(
+            DB::table('loan_reserves')->where('vault', 'central_vault')->sum('credit')
+            - DB::table('loan_reserves')->where('vault', 'central_vault')->sum('debit'),
+            2
+        );
+
+        if ((float) $data['amount'] > $centralAvailable) {
+            return back()->with('error', '⚠️ Insufficient Central Vault funds. Available: KES ' . number_format($centralAvailable, 2));
+        }
+
+        DB::transaction(function () use ($data, $centralAvailable) {
+            $refCode = strtoupper($data['transaction_code'] ?? ('TRF-' . date('YmdHis')));
+            $destLabel = $data['destination_vault'] === 'loan_reserve' ? 'Loan Funding Reserve' : 'Expenses Sub-Vault';
+
+            DB::table('loan_reserves')->insert([
+                'vault'            => 'central_vault',
+                'type'             => 'vault_transfer_out',
+                'transaction_code' => $refCode,
+                'description'      => "Internal Vault Transfer Out -> [{$destLabel}]: " . $data['description'],
+                'debit'            => $data['amount'],
+                'credit'           => 0,
+                'balance'          => round($centralAvailable - $data['amount'], 2),
+                'user_id'          => auth()->id(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
+            $destAvailable = round(
+                DB::table('loan_reserves')->where('vault', $data['destination_vault'])->sum('credit')
+                - DB::table('loan_reserves')->where('vault', $data['destination_vault'])->sum('debit'),
+                2
+            );
+
+            DB::table('loan_reserves')->insert([
+                'vault'            => $data['destination_vault'],
+                'type'             => 'vault_transfer_in',
+                'transaction_code' => $refCode,
+                'description'      => "Internal Vault Allocation <- [Central Vault]: " . $data['description'],
+                'debit'            => 0,
+                'credit'           => $data['amount'],
+                'balance'          => round($destAvailable + $data['amount'], 2),
+                'user_id'          => auth()->id(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+
+        return back()->with('success', '✅ Internal vault transfer of KES ' . number_format($data['amount'], 2) . ' completed successfully.');
+    }*/
+
+    public function transferVaultFunds(Request $request)
+    {
+        $data = $request->validate([
+            'destination_vault' => 'required|in:loan_reserve,expenses_vault',
+            'amount'            => 'required|numeric|min:1',
+            'transaction_code'  => 'nullable|string|max:50',
+            'description'       => 'required|string|min:4|max:255',
+        ]);
+
+        $centralAvailable = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+
+        if ((float) $data['amount'] > $centralAvailable) {
+            return back()->with('error', '⚠️ Insufficient Central Vault funds. Available: KES ' . number_format($centralAvailable, 2));
+        }
+
+        DB::transaction(function () use ($data, $centralAvailable) {
+            $refCode = strtoupper($data['transaction_code'] ?? ('TRF-' . date('YmdHis')));
+            $isLoan = $data['destination_vault'] === 'loan_reserve';
+            $destLabel = $isLoan ? 'Loan Funding Reserve' : 'Expenses Sub-Vault';
+
+            // 1. Debit Central Vault Ledger
+            DB::table('central_vault_ledgers')->insert([
+                'type'             => $isLoan ? 'transfer_to_loan_reserve' : 'transfer_to_expenses_vault',
+                'transaction_code' => $refCode,
+                'description'      => "Internal Transfer Out -> [{$destLabel}]: " . $data['description'],
+                'debit'            => $data['amount'],
+                'credit'           => 0,
+                'balance'          => round($centralAvailable - $data['amount'], 2),
+                'user_id'          => auth()->id(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
+            // 2. Credit Destination Dedicated Ledger Table
+            $targetTable = $isLoan ? 'loan_reserves' : 'expenses_vault_ledgers';
+            $destAvailable = round(DB::table($targetTable)->sum('credit') - DB::table($targetTable)->sum('debit'), 2);
+
+            DB::table($targetTable)->insert([
+                'type'             => 'central_vault_allocation',
+                'transaction_code' => $refCode,
+                'description'      => "Internal Allocation <- [Central Vault]: " . $data['description'],
+                'debit'            => 0,
+                'credit'           => $data['amount'],
+                'balance'          => round($destAvailable + $data['amount'], 2),
+                'user_id'          => auth()->id(),
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+        });
+
+        return back()->with('success', '✅ Internal vault transfer of KES ' . number_format($data['amount'], 2) . ' completed successfully.');
+    }
+
 
     /**
      * Display the primary Ledger Hub with integrated KPI counts and an advanced unified table.
@@ -220,10 +430,10 @@ class LedgerController extends Controller
         ));
     }
 
-        /**
+    /**
      * Display the Loan Funding Reserve Dashboard Pool Analytics.
      */
-    public function loanReserveIndex(Request $request)
+    /*public function loanReserveIndex(Request $request)
     {
         $currentBalance = DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
         $totalInjected = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
@@ -255,7 +465,7 @@ class LedgerController extends Controller
 
     /**
      * Post a manual administrative capital injection deposit.
-     */
+     *
     public function injectReserveCapital(Request $request)
     {
         $data = $request->validate([
@@ -281,6 +491,94 @@ class LedgerController extends Controller
         });
 
         return back()->with('success', 'Capital funds injection processed successfully!');
+    }*/
+
+        public function loanReserveIndex(Request $request)
+    {
+        $centralVaultAvailable = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $currentBalance = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+
+        $totalInjected = DB::table('loan_reserves')->whereIn('type', ['injection', 'central_vault_allocation'])->sum('credit');
+        $totalDisbursed = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
+
+        $totalPrincipalRecovered = DB::table('loan_reserves')->sum('principal_component');
+        $totalInterestHarvested  = DB::table('loan_reserves')->sum('interest_component');
+        $totalFinesHarvested     = DB::table('loan_reserves')->sum('fines_component');
+        $totalRevenueHarvested   = round($totalInterestHarvested + $totalFinesHarvested, 2);
+
+        $activeRule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $policyInterestRate = $activeRule ? (float) ($activeRule->interest_rate ?? 8.0) : 8.0;
+
+        $rateDecimal = $policyInterestRate / 100;
+        $projectedLoanFaceValue = ($rateDecimal > 0 && $rateDecimal < 1) ? round($currentBalance / (1 - $rateDecimal), 2) : $currentBalance;
+        $projectedCollectibleInterest = round($projectedLoanFaceValue - $currentBalance, 2);
+
+        $query = DB::table('loan_reserves')
+            ->leftJoin('loans', 'loan_reserves.loan_id', '=', 'loans.id')
+            ->leftJoin('borrowers', 'loans.borrower_id', '=', 'borrowers.id')
+            ->leftJoin('users', 'loan_reserves.user_id', '=', 'users.id')
+            ->select('loan_reserves.*', 'borrowers.firstname', 'borrowers.lastname', 'users.name as officer_name');
+
+        if ($request->filled('type')) { $query->where('loan_reserves.type', $request->type); }
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(fn ($q) => $q->where('loan_reserves.transaction_code', 'like', "%{$search}%")->orWhere('loan_reserves.description', 'like', "%{$search}%"));
+        }
+
+        $sortDirection = ($request->input('sort') === 'asc') ? 'asc' : 'desc';
+        $transactions = $query->orderBy('loan_reserves.id', $sortDirection)->paginate(8)->withQueryString();
+
+        return view('financials.loan_reserve', compact(
+            'currentBalance', 'centralVaultAvailable', 'totalInjected', 'totalDisbursed',
+            'totalPrincipalRecovered', 'totalInterestHarvested', 'totalFinesHarvested',
+            'totalRevenueHarvested', 'policyInterestRate', 'projectedLoanFaceValue',
+            'projectedCollectibleInterest', 'transactions'
+        ));
+    }
+
+    public function injectReserveCapital(Request $request)
+    {
+        $data = $request->validate([
+            'funding_source'   => 'required|in:central_vault,board_injection',
+            'amount'           => 'required|numeric|min:1',
+            'transaction_code' => 'nullable|string|max:50',
+            'description'      => 'required|string|min:4|max:255',
+        ]);
+
+        $centralAvailable = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+
+        if ($data['funding_source'] === 'central_vault' && (float) $data['amount'] > $centralAvailable) {
+            return back()->with('error', '⚠️ Insufficient Central Vault funds (Available: KES ' . number_format($centralAvailable, 2) . ').');
+        }
+
+        DB::transaction(function () use ($data, $centralAvailable) {
+            $lastReserveBalance = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+            $refCode = strtoupper($data['transaction_code'] ?? ('RES-' . date('YmdHis')));
+
+            if ($data['funding_source'] === 'central_vault') {
+                DB::table('central_vault_ledgers')->insert([
+                    'type' => 'transfer_to_loan_reserve', 'transaction_code' => $refCode,
+                    'description' => 'Allocated to Loan Funding Reserve: ' . $data['description'],
+                    'debit' => $data['amount'], 'credit' => 0, 'balance' => round($centralAvailable - $data['amount'], 2),
+                    'user_id' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                DB::table('loan_reserves')->insert([
+                    'type' => 'central_vault_allocation', 'transaction_code' => $refCode,
+                    'description' => 'Central Vault Allocation: ' . $data['description'],
+                    'debit' => 0, 'credit' => $data['amount'], 'balance' => round($lastReserveBalance + $data['amount'], 2),
+                    'user_id' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('loan_reserves')->insert([
+                    'type' => 'injection', 'transaction_code' => $refCode,
+                    'description' => 'Board Capital Injection: ' . $data['description'],
+                    'debit' => 0, 'credit' => $data['amount'], 'balance' => round($lastReserveBalance + $data['amount'], 2),
+                    'user_id' => auth()->id(), 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+        });
+
+        return back()->with('success', '✅ Loan Reserve funding processed successfully!');
     }
 
     /**

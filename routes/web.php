@@ -5,7 +5,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\BorrowerController;
 use App\Http\Controllers\LoanController;
-use App\Http\Controllers\ContributionController;
+use App\Http\Controllers\ContributionController;    
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RepaymentController;
 use App\Http\Controllers\InsuranceLedgerController;
@@ -185,6 +185,9 @@ Route::middleware(['auth'])->group(function () {
 
         // LOAN FUNDING RESERVE DISPATCH CHANNELS
         Route::get('/ledger/loan-reserve', [LedgerController::class, 'loanReserveIndex'])->name('ledger.loan_reserve');
+        // INTERNAL CENTRAL VAULT -> SUB-VAULT TRANSFER CHANNEL
+        Route::post('/vault-transfer', [LedgerController::class, 'transferVaultFunds'])->name('financials.vault_transfer');
+
         Route::post('/ledger/loan-reserve/inject', [LedgerController::class, 'injectReserveCapital'])->name('ledger.loan_reserve.inject');
         Route::get('/ledger/loan-reserve/export', [LedgerController::class, 'exportLoanReserve'])->name('ledger.loan_reserve.export')->middleware(['auth']);
 

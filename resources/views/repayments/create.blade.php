@@ -49,20 +49,29 @@
                     Target Account Summary
                 </h3>
                 
-                <div class="space-y-2 text-xs font-semibold">
+                                <div class="space-y-2 text-xs font-semibold">
                     <div class="flex justify-between items-center">
                         <span class="text-gray-400">Borrower Full Name:</span>
                         <span class="text-gray-800 font-black">{{ $loan->borrower->full_name }}</span>
                     </div>
                     <div class="flex justify-between items-center">
-                        <span class="text-gray-400">Original Loan Capital:</span>
+                        <span class="text-gray-400">Loan Face Value (Principal):</span>
                         <span class="text-gray-800">KES {{ number_format($loan->amount, 2) }}</span>
                     </div>
                     <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Interest Component (8%):</span>
+                        <span class="text-emerald-700">KES {{ number_format($loan->interest_amount ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-gray-400">Accrued Overdue Fines:</span>
+                        <span class="text-amber-600 font-bold">KES {{ number_format($loan->penalty_amount ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between items-center border-t pt-2">
                         <span class="text-gray-400">Outstanding Running Balance:</span>
                         <span class="text-red-600 font-black text-sm">KES {{ number_format($loan->balance, 2) }}</span>
                     </div>
                 </div>
+
             </div>
 
             {{-- TRANSACTIONS POSTING ENTRY DATA FORM --}}

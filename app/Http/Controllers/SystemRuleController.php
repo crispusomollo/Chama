@@ -123,6 +123,7 @@ class SystemRuleController extends Controller
             'shares_allocation'    => 'required|numeric|min:0',
             'insurance_allocation' => 'required|numeric|min:0',
             'penalty_amount'       => 'required|numeric|min:0',
+            'overdue_penalty_rate'   => 'required|numeric|min:0|max:100',
             'grace_days'           => 'required|integer|min:0',
             'interest_rate'        => 'required|numeric|min:0',
             'loan_multiplier'      => 'required|integer|min:1',
