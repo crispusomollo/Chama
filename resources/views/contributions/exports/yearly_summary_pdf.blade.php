@@ -25,17 +25,12 @@
 </head>
 <body>
 
-    <table class="header-container">
-        <tr>
-            <td class="text-left" style="width: 70%; border: none; padding: 0;">
-                <h1 class="title">{{ $brandingTitle }}</h1>
-                <p class="subtitle">Continuous Reconciled Individual Matrix Register | Currency Unit Base: {{ $currency }} (Registration Fees Omitted)</p>
-            </td>
-            <td class="meta-right" style="width: 30%; border: none; padding: 0; vertical-align: bottom;">
-                Extraction Date: {{ date('d M Y H:i') }}
-            </td>
-        </tr>
-    </table>
+        @include('partials.report_letterhead', [
+        'reportName'     => 'LIFETIME LEDGER DIRECTORY MATRIX REPORT',
+        'reportSubtitle' => 'Continuous Reconciled Individual Matrix Register (Registration Fees Omitted)',
+        'currency'       => $currency,
+    ])
+
 
     <table class="matrix-table">
         <thead>

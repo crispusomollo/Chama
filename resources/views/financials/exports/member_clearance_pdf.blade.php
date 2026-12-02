@@ -3,119 +3,72 @@
 <head>
     <meta charset="utf-8">
     <title>Chama Membership Clearance Certificate</title>
-    <style>
-        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 11px; color: #333333; line-height: 1.5; padding: 10px; }
-        .header-table { width: 100%; border-bottom: 2px solid #0f172a; padding-bottom: 15px; margin-bottom: 20px; }
-        .title { font-size: 18px; font-weight: bold; text-transform: uppercase; tracking: -0.5px; color: #0f172a; margin: 0; }
-        .subtitle { font-size: 9px; text-transform: uppercase; color: #2563eb; font-weight: bold; margin-top: 4px; }
-        .meta-text { font-family: monospace; text-align: right; color: #64748b; font-size: 10px; }
-        .section-title { font-size: 10px; font-bold: true; text-transform: uppercase; color: #64748b; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin-top: 20px; margin-bottom: 10px; }
-        .info-table { width: 100%; margin-bottom: 15px; }
-        .info-table td { padding: 5px 0; vertical-align: top; font-size: 11px; }
-        .info-label { color: #64748b; font-weight: bold; width: 25%; }
-        .info-value { color: #0f172a; font-weight: bold; }
-        .balance-table { width: 100%; border-collapse: collapse; margin-top: 15px; margin-bottom: 20px; }
-        .balance-table th { background-color: #f8fafc; color: #475569; font-weight: bold; text-transform: uppercase; font-size: 9px; padding: 8px; border: 1px solid #e2e8f0; text-align: left; }
-        .balance-table td { padding: 9px 8px; border: 1px solid #e2e8f0; font-size: 11px; }
-        .amount-pos { color: #16a34a; font-family: monospace; font-weight: bold; text-align: right; }
-        .amount-neg { color: #dc2626; font-family: monospace; font-weight: bold; text-align: right; }
-        .summary-box { background-color: #eff6ff; border: 1px solid #bfdbfe; padding: 12px; border-radius: 8px; margin-top: 20px; width: 50%; margin-left: auto; text-align: right; }
-        .summary-box .label { font-size: 9px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; }
-        .summary-box .value { font-size: 16px; font-weight: bold; color: #1d4ed8; font-family: monospace; margin-top: 4px; }
-        .minutes-box { background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px; margin-top: 15px; font-style: italic; color: #475569; font-size: 10px; }
-        .footer-table { width: 100%; margin-top: 50px; border-top: 1px dashed #cbd5e1; padding-top: 20px; }
-        .sig-space { border-bottom: 1px solid #94a3b8; width: 180px; height: 40px; margin-bottom: 5px; }
-    </style>
 </head>
-<body>
+<body style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
 
-    <table class="header-table">
-        <tr>
-            <td>
-                <div class="title">Membership Clearance Certificate</div>
-                <div class="subtitle">Official Financial Settlement Clearance Receipt</div>
-            </td>
-            <td class="meta-text">
-                VOUCHER ID: {{ $settlement->id }}<br>
-                REF: {{ $settlement->transaction_code }}<br>
-                DATE: {{ \Carbon\Carbon::parse($settlement->exit_date)->format('d M Y') }}
-            </td>
-        </tr>
-    </table>
+    @include('partials.report_letterhead', [
+        'reportName'     => 'MEMBERSHIP CLEARANCE & EXIT SETTLEMENT CERTIFICATE',
+        'reportSubtitle' => "Voucher #{$settlement->id} | Ref: {$settlement->transaction_code} | Exit Date: " . \Carbon\Carbon::parse($settlement->exit_date)->format('d M Y'),
+    ])
 
-    <div class="section-title">Participant Account Particulars</div>
-    <table class="info-table">
-        <tr>
-            <td class="info-label">Full Legal Name:</td>
-            <td class="info-value" style="font-size: 12px;">{{ $member->firstname }} {{ $member->lastname }}</td>
-            <td class="info-label">National ID / Tax PIN:</td>
-            <td class="info-value" style="font-family: monospace;">{{ $member->tax_id ?? 'N/A' }}</td>
-        </tr>
-        <tr>
-            <td class="info-label">Contact Mobile:</td>
-            <td class="info-value" style="font-family: monospace;">{{ $member->contact_no ?? 'N/A' }}</td>
-            <td class="info-label">Enrollment Date:</td>
-            <td class="info-value">{{ $member->created_at->format('d M Y') }}</td>
-        </tr>
-        <tr>
-            <td class="info-label">Account Status:</td>
-            <td class="info-value" style="color: #dc2626; text-transform: uppercase;">TERMINATED / EXITED</td>
-            <td class="info-label">Disbursement Channel:</td>
-            <td class="info-value">{{ $settlement->payout_channel }}</td>
-        </tr>
-    </table>
-
-    <div class="section-title">Liquidation Balance Sheet Breakdown</div>
-    <table class="balance-table">
-        <thead>
-            <tr>
-                <th>Ledger Category Item Account Line</th>
-                <th style="text-align: right; width: 150px;">Settled Balance</th>
-            </tr>
-        </thead>
+    <table class="std-table" style="margin-bottom: 14px;">
+        <thead><tr><th colspan="4" style="text-align: left;">1. Participant Account Particulars</th></tr></thead>
         <tbody>
             <tr>
-                <td>Accumulated Share Contributions Savings Asset Pool Balance</td>
-                <td class="amount-pos">+ KES {{ number_format($settlement->total_shares_withdrawn, 2) }}</td>
+                <td style="font-weight: bold; width: 22%;">Full Legal Name:</td>
+                <td style="width: 28%;">{{ $member->firstname }} {{ $member->lastname }}</td>
+                <td style="font-weight: bold; width: 22%;">National ID / PIN:</td>
+                <td style="font-family: monospace; width: 28%;">{{ $member->tax_id ?? 'N/A' }}</td>
             </tr>
             <tr>
-                <td>Welfare Pool Insurance Premium Fraction Balance Allocation</td>
-                <td class="amount-pos">+ KES {{ number_format($settlement->total_insurance_withdrawn, 2) }}</td>
+                <td style="font-weight: bold;">Contact Mobile:</td>
+                <td style="font-family: monospace;">{{ $member->contact_no ?? 'N/A' }}</td>
+                <td style="font-weight: bold;">Enrollment Date:</td>
+                <td>{{ $member->created_at->format('d M Y') }}</td>
             </tr>
             <tr>
-                <td>Outstanding Active Loan Principal Liability Offset Clearance</td>
-                <td class="amount-neg">- KES {{ number_format($settlement->outstanding_loan_offset, 2) }}</td>
-            </tr>
-            <tr>
-                <td>Accumulated Late Penalty Fine Burden Clearance Offset</td>
-                <td class="amount-neg">- KES {{ number_format($settlement->unpaid_penalties_offset, 2) }}</td>
+                <td style="font-weight: bold;">Account Status:</td>
+                <td class="c-danger">TERMINATED / EXITED</td>
+                <td style="font-weight: bold;">Payout Channel:</td>
+                <td>{{ $settlement->payout_channel }}</td>
             </tr>
         </tbody>
     </table>
 
-    <div class="summary-box">
-        <div class="label">Net Cash Checkout Refund Issued</div>
-        <div class="value">KES {{ number_format($settlement->net_cash_refunded, 2) }}</div>
+    <table class="std-table" style="margin-bottom: 14px;">
+        <thead>
+            <tr>
+                <th style="text-align: left;">2. Liquidation Balance Sheet Breakdown</th>
+                <th style="text-align: right; width: 160px;">Settled Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>Accumulated Share Contributions Savings Asset Pool</td><td class="num c-shares">+ {{ number_format($settlement->total_shares_withdrawn, 2) }}</td></tr>
+            <tr><td>Welfare Pool Insurance Premium Fraction Allocation</td><td class="num c-insurance">+ {{ number_format($settlement->total_insurance_withdrawn, 2) }}</td></tr>
+            <tr><td>Less: Outstanding Active Loan Principal Liability Offset</td><td class="num c-danger">- {{ number_format($settlement->outstanding_loan_offset, 2) }}</td></tr>
+            <tr><td>Less: Accumulated Late Penalty Fine Burden Offset</td><td class="num c-fines">- {{ number_format($settlement->unpaid_penalties_offset, 2) }}</td></tr>
+            <tr class="std-totals-row">
+                <td style="text-align: right;">NET CASH CHECKOUT REFUND ISSUED:</td>
+                <td class="num c-insurance">{{ number_format($settlement->net_cash_refunded, 2) }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div style="background: #f8fafc; border-left: 3px solid #0f172a; padding: 8px 10px; font-style: italic; font-size: 9px; margin-bottom: 30px;">
+        <strong>Board Resolution Minutes:</strong> "{{ $settlement->exit_reason_minutes }}"
     </div>
 
-    <div class="section-title">Official Board Resolution General Minutes Extract</div>
-    <div class="minutes-box">
-        "{{ $settlement->exit_reason_minutes }}"
-    </div>
-
-    <table class="footer-table">
+    <table style="width: 100%; border-top: 1px dashed #cbd5e1; padding-top: 15px;">
         <tr>
-            <td>
-                <div class="sig-space"></div>
-                <div style="font-weight: bold; color: #475569;">Authorized Signature</div>
-                <div style="font-size: 9px; color: #94a3b8;">Chama Trust Operations Officer</div>
+            <td style="border: none; width: 50%;">
+                <div style="border-bottom: 1px solid #94a3b8; width: 180px; height: 28px; margin-bottom: 4px;"></div>
+                <strong style="font-size: 9px;">Authorized Treasurer / Admin Signature</strong>
             </td>
-            <td style="text-align: right; vertical-align: bottom; font-size: 9px; color: #94a3b8;">
-                This certificate serves as confirmation that all ledger lines for the named member have been adjusted to zero. External auditing logs are preserved on disk.
+            <td style="border: none; width: 50%; text-align: right; font-size: 8.5px; color: #64748b;">
+                All ledger lines for this member have been closed to zero.
             </td>
         </tr>
     </table>
 
 </body>
 </html>
-

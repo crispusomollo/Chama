@@ -2,48 +2,61 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <style>
-        body { font-family: Arial, sans-serif; padding: 20px; color: #1e293b; }
-        .header { border-bottom: 2px solid #334155; padding-bottom: 10px; margin-bottom: 15px; }
-        .title { font-size: 18px; font-weight: bold; text-transform: uppercase; }
-        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11px; }
-        th { background-color: #f1f5f9; padding: 8px; border: 1px solid #cbd5e1; text-align: left; }
-        td { padding: 8px; border: 1px solid #e2e8f0; }
-    </style>
+    <title>Master Loans Accountability Directory</title>
 </head>
-<body>
-    @php
-        $title = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA MASTER LOANS ACCOUNTABILITY DIRECTORY';
-        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
-    @endphp
-    <div class="header">
-        <div class="title">{{ $title }}</div>
-        <div style="font-size: 11px; color: #64748b; margin-top: 3px;">Generated: {{ now()->format('d M Y H:i') }} | Unit: {{ $currency }}</div>
-    </div>
-    <table>
+<body style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
+
+    @include('partials.report_letterhead', [
+        'reportName'     => 'MASTER LOANS ACCOUNTABILITY DIRECTORY',
+        'reportSubtitle' => 'Complete Credit Book Exposure, Disbursements, Interest & Arrears Summary',
+    ])
+
+    <table class="std-table">
         <thead>
             <tr>
-                <th>Loan Ref</th>
-                <th>Borrower Profile</th>
-                <th>Principal Borrowed ({{ $currency }})</th>
-                <th>Interest Charged ({{ $currency }})</th>
-                <th>Outstanding Balance ({{ $currency }})</th>
-                <th>Lifecycle Status</th>
+                <th style="text-align: left;">Loan Ref</th>
+                <th style="text-align: left;">Borrower Profile</th>
+                <th style="text-align: right;">Principal Borrowed</th>
+                <th style="text-align: right;">Net Disbursed</th>
+                <th style="text-align: right;">Interest</th>
+                <th style="text-align: right;">Fines</th>
+                <th style="text-align: right;">Balance Owed</th>
+                <th style="text-align: center;">Status</th>
             </tr>
         </thead>
         <tbody>
+            @php $sumPrin = 0; $sumDisb = 0; $sumInt = 0; $sumFine = 0; $sumBal = 0; @endphp
             @foreach($loans as $loan)
+                @php
+                    $netDisb = $loan->net_disbursed_amount ?? $loan->amount;
+                    $sumPrin += $loan->amount;
+                    $sumDisb += $netDisb;
+                    $sumInt  += ($loan->interest_amount ?? 0);
+                    $sumFine += ($loan->penalty_amount ?? 0);
+                    $sumBal  += $loan->balance;
+                @endphp
                 <tr>
-                    <td>#LN-{{ str_pad($loan->id, 5, '0', STR_PAD_LEFT) }}</td>
+                    <td style="font-family: monospace;">#LN-{{ str_pad($loan->id, 5, '0', STR_PAD_LEFT) }}</td>
                     <td style="font-weight: bold;">{{ $loan->borrower->full_name ?? 'Unknown' }}</td>
-                    <td>{{ number_format($loan->amount, 2) }}</td>
-                    <td>{{ number_format($loan->interest_amount ?? 0, 2) }}</td>
-                    <td style="color: #dc2626; font-weight: bold;">{{ number_format($loan->balance, 2) }}</td>
-                    <td style="text-transform: uppercase; font-weight: bold;">{{ $loan->loan_status }}</td>
+                    <td class="num">{{ number_format($loan->amount, 2) }}</td>
+                    <td class="num c-insurance">{{ number_format($netDisb, 2) }}</td>
+                    <td class="num c-shares">{{ number_format($loan->interest_amount ?? 0, 2) }}</td>
+                    <td class="num c-fines">{{ number_format($loan->penalty_amount ?? 0, 2) }}</td>
+                    <td class="num c-danger">{{ number_format($loan->balance, 2) }}</td>
+                    <td style="text-align: center; text-transform: uppercase; font-weight: bold;">{{ $loan->loan_status }}</td>
                 </tr>
             @endforeach
+            <tr class="std-totals-row">
+                <td colspan="2" style="text-align: right;">PORTFOLIO TOTALS:</td>
+                <td class="num">{{ number_format($sumPrin, 2) }}</td>
+                <td class="num c-insurance">{{ number_format($sumDisb, 2) }}</td>
+                <td class="num c-shares">{{ number_format($sumInt, 2) }}</td>
+                <td class="num c-fines">{{ number_format($sumFine, 2) }}</td>
+                <td class="num c-danger">{{ number_format($sumBal, 2) }}</td>
+                <td></td>
+            </tr>
         </tbody>
     </table>
+
 </body>
 </html>
-
