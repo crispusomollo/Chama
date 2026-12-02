@@ -2155,7 +2155,7 @@ public function exportArrears(Request $request)
     ]);
 }*/
 
-    public function exportRepaymentsHistory(Request $request)
+    /*public function exportRepaymentsHistory(Request $request)
     {
         $query = \App\Models\Repayment::with('loan.borrower');
 
@@ -2200,7 +2200,30 @@ public function exportArrears(Request $request)
             'Content-Type' => 'text/csv',
             'Cache-Control' => 'max-age=0',
         ]);
+    }*/
+
+        public function exportRepaymentsHistory(Request $request)
+    {
+        $query = \App\Models\Repayment::with('loan.borrower');
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->whereHas('loan.borrower', fn($q) => $q->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%"));
+        }
+        if ($request->filled('method')) {
+            $query->where('payment_method', $request->method);
+        }
+
+        $latestRepayments = $query->orderBy('payment_date', 'desc')->get();
+        $currencyBase = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        return response()->streamDownload(function () use ($latestRepayments, $currencyBase) {
+            echo view('loans.exports.repayments_excel', compact('latestRepayments', 'currencyBase'))->render();
+        }, 'Chama_Repayments_Audit_' . date('Ymd') . '.xls', [
+            'Content-Type' => 'application/vnd.ms-excel',
+        ]);
     }
+
 
 
 
