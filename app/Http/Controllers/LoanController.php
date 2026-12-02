@@ -409,6 +409,7 @@ class LoanController extends Controller
     {
         // Force evaluation of aging delinquency parameters dynamically
         Loan::processOverdues();
+        //\App\Models\Loan::processOverdues();
         
         // 1. COLLECT GLOBAL WORKSPACE SEARCH STRINGS AND PARAMETERS
         $search = $request->input('search');

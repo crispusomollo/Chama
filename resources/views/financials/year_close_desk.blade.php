@@ -6,16 +6,6 @@
 <div class="space-y-6 max-w-5xl mx-auto mt-2">
 
     <!-- FLASH MESSAGES HANDLING RIBBON -->
-    @if(session('success'))
-        <div class="p-4 bg-emerald-100 border-l-4 border-emerald-500 text-emerald-800 rounded-xl shadow-3xs text-xs font-bold">
-            ✅ {{ session('success') }}
-        </div>
-    @endif
-    @if(session('error'))
-        <div class="p-4 bg-red-100 border-l-4 border-red-500 text-red-800 rounded-xl shadow-3xs text-xs font-bold">
-            🛑 {{ session('error') }}
-        </div>
-    @endif
 
     <!-- 🧭 TOP HEADER ACTION RIBBON BAR -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl shadow-sm border border-gray-100">

@@ -6,11 +6,29 @@
 <div class="space-y-6">
 
     <!-- FLASH MESSAGE NOTIFICATION WORKSPACE BANNER -->
-    @if(session('success'))
-        <div class="p-4 bg-emerald-100 border-l-4 border-emerald-500 text-emerald-800 rounded-xl shadow-3xs text-xs font-black tracking-tight">
-            ✅ {{ session('success') }}
+
+    @if(session('error'))
+        <div class="p-4 bg-red-100 border-l-4 border-red-600 text-red-800 rounded-xl shadow-3xs text-xs font-black">
+            {{ session('error') }}
         </div>
     @endif
+
+    <!-- 💰 EXPENSES SUB-VAULT LIQUIDITY STATUS BAR -->
+    <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div>
+            <span class="font-black text-amber-900 uppercase tracking-wide">💸 Expenses Sub-Vault Available Liquidity</span>
+            <p class="text-[11px] text-amber-700 mt-0.5">All operational outlays are funded strictly from allocations transferred out of the Central Vault.</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="font-mono text-base font-black {{ $expensesVaultBalance > 0 ? 'text-amber-900' : 'text-red-600' }} bg-white px-3 py-1.5 rounded-lg border border-amber-200">
+                KES {{ number_format($expensesVaultBalance, 2) }}
+            </span>
+            <a href="{{ route('financials.vault_management') }}" class="bg-slate-900 hover:bg-black text-white font-bold px-3 py-2 rounded-lg transition">
+                + Fund Sub-Vault
+            </a>
+        </div>
+    </div>
+
 
     <!-- 🏆 HIGH-DENSITY ANALYTICAL OVERVIEW KPI SUMMARY CARDS -->
     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
@@ -100,7 +118,7 @@
 
                 <div>
                     <label class="block text-gray-700 mb-1">Net Outlay Amount (KES) *</label>
-                    <input type="number" name="amount" min="1" step="0.01" placeholder="e.g. 3500" required class="w-full text-sm p-2.5 border border-gray-300 rounded-lg bg-white font-mono font-bold focus:ring-1 focus:ring-blue-500">
+                    <input type="number" name="amount" min="1" max="{{ $expensesVaultBalance }}" step="0.01" placeholder="e.g. 3500" required class="w-full text-sm p-2.5 border border-gray-300 rounded-lg bg-white font-mono font-bold focus:ring-1 focus:ring-blue-500">
                 </div>
 
                 <div>
@@ -229,6 +247,44 @@
             </div>
         </div>
     </div>
+
+        <!-- 📒 EXPENSES SUB-VAULT ALLOCATIONS & SPEND LEDGER -->
+    <div class="bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+        <div class="p-4 bg-amber-50/40 border-b">
+            <h3 class="font-black text-gray-800 text-xs uppercase tracking-wider">Expenses Sub-Vault Funding & Spend Audit Trail</h3>
+            <p class="text-[11px] text-gray-500 mt-0.5">Traces incoming allocations from the Central Vault alongside operational expense deductions.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+                <thead class="bg-gray-100 text-gray-600 border-b">
+                    <tr>
+                        <th class="p-3">Movement Description</th>
+                        <th class="p-3">Ref Code</th>
+                        <th class="p-3 text-right">Outflow / Spend (-)</th>
+                        <th class="p-3 text-right">Allocation In (+)</th>
+                        <th class="p-3 text-right">Sub-Vault Balance</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @forelse($vaultMovements as $mv)
+                        <tr class="hover:bg-gray-50/50">
+                            <td class="p-3 text-gray-800 font-medium">
+                                {{ $mv->description }}
+                                <span class="block text-[10px] text-gray-400">📅 {{ \Carbon\Carbon::parse($mv->created_at)->format('d M Y H:i') }} • Officer: {{ $mv->officer_name ?? 'System' }}</span>
+                            </td>
+                            <td class="p-3 font-mono text-gray-500">{{ $mv->transaction_code ?? 'N/A' }}</td>
+                            <td class="p-3 text-right font-mono font-bold text-red-600">{{ $mv->debit > 0 ? 'KES ' . number_format($mv->debit, 2) : '-' }}</td>
+                            <td class="p-3 text-right font-mono font-bold text-emerald-600">{{ $mv->credit > 0 ? 'KES ' . number_format($mv->credit, 2) : '-' }}</td>
+                            <td class="p-3 text-right font-mono font-black text-amber-900 bg-amber-50/20">KES {{ number_format($mv->balance, 2) }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" class="p-6 text-center text-gray-400 italic">No sub-vault funding movements recorded yet.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
 
 </div>
 @endsection

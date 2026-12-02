@@ -92,6 +92,19 @@
                     <span class="text-gray-500 font-medium">Total Recovered Amount Paid:</span>
                     <span class="font-black text-sm text-green-600">KES {{ number_format($repayment->amount, 2) }}</span>
                 </div>
+
+                                <div class="flex justify-between items-center text-[11px] pl-3 text-gray-500">
+                    <span>• Principal Recovered:</span>
+                    <span class="font-mono text-teal-700 font-bold">KES {{ number_format($repayment->principal_paid ?? 0, 2) }}</span>
+                </div>
+                <div class="flex justify-between items-center text-[11px] pl-3 text-gray-500">
+                    <span>• Interest Collected:</span>
+                    <span class="font-mono text-emerald-700 font-bold">KES {{ number_format($repayment->interest_paid ?? 0, 2) }}</span>
+                </div>
+                <div class="flex justify-between items-center text-[11px] pl-3 text-gray-500">
+                    <span>• Fines / Penalties Paid:</span>
+                    <span class="font-mono text-amber-700 font-bold">KES {{ number_format($repayment->fines_paid ?? 0, 2) }}</span>
+                </div>
                 
                 <div class="flex justify-between items-center border-t border-gray-200/60 pt-2">
                     <span class="text-gray-500 font-medium">Remaining Portfolio Exposure Balance:</span>

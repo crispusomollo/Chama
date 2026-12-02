@@ -191,7 +191,12 @@ class LedgerController extends Controller
         // 2. GROSS SYSTEM OUTFLOWS POOL (Net Loan Disbursements + Expenses Paid + Welfare Claims Paid)
         $totalLoansDisbursedOut = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
         $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
-        $totalExpensesPaidOut   = DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit');
+        //$totalExpensesPaidOut   = DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit');
+        $totalExpensesPaidOut = round(
+            DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit')
+            - DB::table('expenses_vault_ledgers')->where('type', 'expense_reversal')->sum('credit'),
+            2
+        );
         $totalWelfarePaidOut    = DB::table('central_vault_ledgers')->where('type', 'welfare_payout')->sum('debit');
         $grossOutflowsPool = round($totalLoansDisbursedOut + $totalLoanDrawdowns + $totalExpensesPaidOut + $totalWelfarePaidOut, 2);
 
@@ -223,6 +228,88 @@ class LedgerController extends Controller
         ));
 
     }
+
+    
+    public function exportReconciliationPdf()
+    {
+        $totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
+        $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
+        $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
+        $grossInflowsPool          = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
+
+        $totalLoansDisbursedOut = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
+        $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
+        $totalExpensesPaidOut   = round(
+            DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit')
+            - DB::table('expenses_vault_ledgers')->where('type', 'expense_reversal')->sum('credit'),
+            2
+        );
+        $totalWelfarePaidOut = DB::table('central_vault_ledgers')->where('type', 'welfare_payout')->sum('debit');
+        $grossOutflowsPool   = round($totalLoansDisbursedOut + $totalLoanDrawdowns + $totalExpensesPaidOut + $totalWelfarePaidOut, 2);
+
+        $centralVaultBalance  = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $loanReserveBalance   = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+        $expensesVaultBalance = round(DB::table('expenses_vault_ledgers')->sum('credit') - DB::table('expenses_vault_ledgers')->sum('debit'), 2);
+
+        $currentVaultReserveBalance  = round($centralVaultBalance + $loanReserveBalance + $expensesVaultBalance, 2);
+        $computedSystemCashBookBase  = round($grossInflowsPool - $grossOutflowsPool, 2);
+        $reconciliationVarianceDelta = round($computedSystemCashBookBase - $currentVaultReserveBalance, 2);
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('financials.exports.reconciliation_pdf', compact(
+            'totalContributionsInVault', 'boardSeedCapitalInjection', 'totalRepaymentsCollected', 'grossInflowsPool',
+            'totalLoansDisbursedOut', 'totalLoanDrawdowns', 'totalExpensesPaidOut', 'totalWelfarePaidOut', 'grossOutflowsPool',
+            'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance',
+            'currentVaultReserveBalance', 'computedSystemCashBookBase', 'reconciliationVarianceDelta'
+        ))->setPaper('a4', 'portrait');
+
+        return $pdf->download('Chama_Vault_Reconciliation_' . date('Y-m-d') . '.pdf');
+    }
+
+
+    /**
+     * Dedicated Vault Management & Inter-Vault Movement Tracing Desk.
+     */
+    public function vaultManagementIndex(Request $request)
+    {
+        $centralVaultBalance  = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $loanReserveBalance   = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+        $expensesVaultBalance = round(DB::table('expenses_vault_ledgers')->sum('credit') - DB::table('expenses_vault_ledgers')->sum('debit'), 2);
+        $totalPhysicalCash    = round($centralVaultBalance + $loanReserveBalance + $expensesVaultBalance, 2);
+
+        $totalCentralInflows  = round(DB::table('central_vault_ledgers')->sum('credit'), 2);
+        $totalCentralOutflows = round(DB::table('central_vault_ledgers')->sum('debit'), 2);
+
+        // Build Central Vault Audit Trail (showing exact running balance after every inflow/outflow)
+        $centralQuery = DB::table('central_vault_ledgers')
+            ->leftJoin('users', 'central_vault_ledgers.user_id', '=', 'users.id')
+            ->select('central_vault_ledgers.*', 'users.name as officer_name');
+
+        if ($request->filled('type')) {
+            $centralQuery->where('central_vault_ledgers.type', $request->type);
+        }
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $centralQuery->where(fn($q) => $q->where('central_vault_ledgers.transaction_code', 'like', "%{$s}%")
+                ->orWhere('central_vault_ledgers.description', 'like', "%{$s}%"));
+        }
+
+        $centralTransactions = $centralQuery->orderBy('central_vault_ledgers.id', 'desc')->paginate(10)->withQueryString();
+
+        // Recent Inter-Vault Transfers & Expenses Sub-Vault Movements
+        $expensesTransactions = DB::table('expenses_vault_ledgers')
+            ->leftJoin('users', 'expenses_vault_ledgers.user_id', '=', 'users.id')
+            ->select('expenses_vault_ledgers.*', 'users.name as officer_name')
+            ->orderBy('expenses_vault_ledgers.id', 'desc')
+            ->limit(10)
+            ->get();
+
+        return view('financials.vault_management', compact(
+            'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance',
+            'totalPhysicalCash', 'totalCentralInflows', 'totalCentralOutflows',
+            'centralTransactions', 'expensesTransactions'
+        ));
+    }
+
 
     /**
      * Transfer liquidity internally from Central Vault to Loan Reserve or Expenses Sub-Vault.
@@ -338,6 +425,7 @@ class LedgerController extends Controller
 
         return back()->with('success', '✅ Internal vault transfer of KES ' . number_format($data['amount'], 2) . ' completed successfully.');
     }
+
 
 
     /**
@@ -493,7 +581,7 @@ class LedgerController extends Controller
         return back()->with('success', 'Capital funds injection processed successfully!');
     }*/
 
-        public function loanReserveIndex(Request $request)
+    public function loanReserveIndex(Request $request)
     {
         $centralVaultAvailable = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
         $currentBalance = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
@@ -654,7 +742,7 @@ class LedgerController extends Controller
         return redirect()->route('ledger.loan_reserve')->with('success', 'Drawdown completed successfully.');
     }
 
-        /**
+    /**
      * EXPORT LEDGER HUB STREAM AS EXCEL COMPATIBLE CSV SPREADSHEET
      */
     public function exportLedgerExcel(Request $request)
@@ -728,7 +816,7 @@ class LedgerController extends Controller
         return response()->stream($callback, 200, $headers);
     }
 
-        /**
+    /**
      * GENERATE PRINT-READY GLOBAL LEDGER HUB SUMMARY STATEMENT
      */
     public function exportLedgerPdf(Request $request)

@@ -67,27 +67,31 @@
                 </div>
                 <div>
                     <label class="block mb-1.5 text-gray-700">Max Repayment Period (Months) *</label>
-                    <input type="number" name="max_repayment_months" value="{{ old('max_repayment_months', 12) }}" required min="1" placeholder="e.g. 12" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                    <input type="number" name="max_repayment_months" value="{{ old('max_repayment_months', 1) }}" required min="1" placeholder="e.g. 1" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
                 </div>
+
             </div>
 
             <!-- SECTION D: DEFAULTS & PENALTIES MATRIX -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+                        <!-- SECTION D: DEFAULTS & PENALTIES MATRIX -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 border-b border-gray-100 pb-4">
                 <div>
-                    <label class="block mb-1.5 text-red-700">Fixed Late Arrears Penalty Fee (KES) *</label>
-                    <input type="number" name="penalty_amount" value="{{ old('penalty_amount') }}" required min="0" placeholder="e.g. 200" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                    <label class="block mb-1.5 text-red-700">Overdue Monthly Penalty (% of Principal) *</label>
+                    <input type="number" step="0.01" name="overdue_penalty_rate" value="{{ old('overdue_penalty_rate', 8.00) }}" required min="0" max="100" class="w-full border border-red-300 rounded-lg p-2 font-bold text-sm text-red-700 bg-red-50/10 focus:ring-1 focus:ring-red-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-gray-700">Fixed Late Fee Fallback (KES) *</label>
+                    <input type="number" name="penalty_amount" value="{{ old('penalty_amount', 0) }}" required min="0" placeholder="e.g. 0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
                 </div>
                 <div>
                     <label class="block mb-1.5 text-amber-700">Arrears Grace Period Days *</label>
-                    <input type="number" name="grace_days" value="{{ old('grace_days', 0) }}" required min="0" placeholder="e.g. 5" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                    <input type="number" name="grace_days" value="{{ old('grace_days', 0) }}" required min="0" placeholder="e.g. 0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
                 </div>
-                <!-- 🚀 ADDED: LIVE EXIT REFUND RATE FIELD FOR FRESH CREATIONS -->
                 <div>
                     <label class="block mb-1.5 text-blue-900 font-bold">Exit Shares Refund Scale (%) *</label>
                     <input type="number" name="exit_refund_percentage" value="{{ old('exit_refund_percentage', 70.00) }}" required min="0" max="100" step="0.01" placeholder="e.g. 70" class="w-full border border-blue-300 rounded-lg p-2 font-bold text-sm text-blue-700 focus:ring-1 focus:ring-blue-500 bg-blue-50/10 font-mono">
                 </div>
             </div>
-
 
             <!-- NOTES STRINGS -->
             <div>

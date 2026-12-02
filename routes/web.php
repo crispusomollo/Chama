@@ -177,6 +177,8 @@ Route::middleware(['auth'])->group(function () {
         
         // Point link straight to your updated LedgerController financialsIndex method to compute audit rows
         Route::get('/', [LedgerController::class, 'financialsIndex'])->name('financials.index');
+
+        Route::get('/reconciliation-pdf', [LedgerController::class, 'exportReconciliationPdf'])->name('financials.reconciliation_pdf');
         
         // Ledger Sub-desks Workspace
         Route::get('/ledger-hub', [LedgerController::class, 'index'])->name('ledger.index');
@@ -186,6 +188,10 @@ Route::middleware(['auth'])->group(function () {
         // LOAN FUNDING RESERVE DISPATCH CHANNELS
         Route::get('/ledger/loan-reserve', [LedgerController::class, 'loanReserveIndex'])->name('ledger.loan_reserve');
         // INTERNAL CENTRAL VAULT -> SUB-VAULT TRANSFER CHANNEL
+        //Route::post('/vault-transfer', [LedgerController::class, 'transferVaultFunds'])->name('financials.vault_transfer');
+
+        // VAULT MANAGEMENT & INTER-VAULT MOVEMENT DESK
+        Route::get('/vault-management', [LedgerController::class, 'vaultManagementIndex'])->name('financials.vault_management');
         Route::post('/vault-transfer', [LedgerController::class, 'transferVaultFunds'])->name('financials.vault_transfer');
 
         Route::post('/ledger/loan-reserve/inject', [LedgerController::class, 'injectReserveCapital'])->name('ledger.loan_reserve.inject');

@@ -27,24 +27,47 @@
     </div>
 
     <!-- 📊 REVENUE POOL METRICS BANNER GRID -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- 📊 LOAN RESERVE METRICS & REVENUE SPLIT GRID -->
+    <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
         <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-blue-600">
-            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Available Payout Liquidity</p>
-            <h3 class="text-base font-black text-gray-800 mt-0.5">KES {{ number_format($currentBalance, 2) }}</h3>
-        </div>
-        <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-emerald-500">
-            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Harvested Group Revenues</p>
-            <h3 class="text-base font-black text-green-600 mt-0.5">KES {{ number_format($totalRevenueHarvested, 2) }}</h3>
+            <p class="text-[10px] font-bold text-gray-400 uppercase">Available Loan Liquidity</p>
+            <h3 class="text-sm font-black text-gray-800 mt-0.5">KES {{ number_format($currentBalance, 2) }}</h3>
         </div>
         <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-slate-700">
-            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total Board Seed Injections</p>
-            <h3 class="text-base font-black text-gray-700 mt-0.5">KES {{ number_format($totalInjected, 2) }}</h3>
+            <p class="text-[10px] font-bold text-gray-400 uppercase">Capital Allocated / Injected</p>
+            <h3 class="text-sm font-black text-gray-700 mt-0.5">KES {{ number_format($totalInjected, 2) }}</h3>
         </div>
         <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-indigo-500">
-            <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Cumulative Disbursed Out</p>
-            <h3 class="text-base font-black text-indigo-600 mt-0.5">KES {{ number_format($totalDisbursed, 2) }}</h3>
+            <p class="text-[10px] font-bold text-gray-400 uppercase">Net Disbursed Out</p>
+            <h3 class="text-sm font-black text-indigo-600 mt-0.5">KES {{ number_format($totalDisbursed, 2) }}</h3>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-teal-500">
+            <p class="text-[10px] font-bold text-gray-400 uppercase">Principal Recovered</p>
+            <h3 class="text-sm font-black text-teal-700 mt-0.5">KES {{ number_format($totalPrincipalRecovered, 2) }}</h3>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-emerald-500">
+            <p class="text-[10px] font-bold text-gray-400 uppercase">Interest Harvested</p>
+            <h3 class="text-sm font-black text-emerald-600 mt-0.5">KES {{ number_format($totalInterestHarvested, 2) }}</h3>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-xs border-l-4 border-amber-500">
+            <p class="text-[10px] font-bold text-gray-400 uppercase">Fines / Penalties Collected</p>
+            <h3 class="text-sm font-black text-amber-600 mt-0.5">KES {{ number_format($totalFinesHarvested, 2) }}</h3>
         </div>
     </div>
+
+    <!-- 💡 PROJECTED COLLECTION & INTEREST YIELD ESTIMATOR -->
+    <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+        <div>
+            <span class="font-black text-blue-900 uppercase tracking-wide">📈 Loan Reserve Yield & Collection Projection ({{ $policyInterestRate }}% Upfront Rate)</span>
+            <p class="text-[11px] text-blue-700 mt-0.5">
+                Deploying current liquidity of <strong>KES {{ number_format($currentBalance, 2) }}</strong> supports <strong>KES {{ number_format($projectedLoanFaceValue, 2) }}</strong> in total loan face value, generating <strong>KES {{ number_format($projectedCollectibleInterest, 2) }}</strong> in collectible upfront interest.
+            </p>
+        </div>
+        <span class="font-mono font-bold text-blue-800 bg-white px-3 py-1.5 rounded-lg border border-blue-200 shrink-0">
+            Central Vault Available: KES {{ number_format($centralVaultAvailable, 2) }}
+        </span>
+    </div>
+
 
     <!-- 🔍 SEARCH, SORT, AND FILTERING BAR CONTROL MATRICES -->
     <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 print:hidden">
@@ -57,6 +80,7 @@
                 <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Stream Category</label>
                 <select name="type" onchange="this.form.submit()" class="w-full border border-gray-300 rounded-lg p-2 text-xs text-gray-700 focus:ring-blue-500">
                     <option value="">-- All Categories --</option>
+		            <option value="central_vault_allocation" {{ request('type') == 'central_vault_allocation' ? 'selected' : '' }}>Central Vault Allocations</option>
                     <option value="injection" {{ request('type') == 'injection' ? 'selected' : '' }}>Board Capital Injections</option>
                     <option value="disbursement" {{ request('type') == 'disbursement' ? 'selected' : '' }}>Loan Capital Payouts</option>
                     <option value="interest_earned" {{ request('type') == 'interest_earned' ? 'selected' : '' }}>Harvested Revenue Profits</option>
@@ -91,29 +115,43 @@
                 <p class="text-[11px] text-gray-500 mt-0.5">Deposit new bank seed money, grant capital, or equity funds straight to the loan pool.</p>
             </div>
 
-            <form method="POST" action="{{ route('ledger.loan_reserve.inject') }}" class="p-5 space-y-4" x-data="{ submitting: false }" @submit="submitting = true">
+                        <form method="POST" action="{{ route('ledger.loan_reserve.inject') }}" class="p-5 space-y-4"
+                  x-data="{ submitting: false, source: 'central_vault', amount: 0, centralMax: {{ $centralVaultAvailable }} }"
+                  @submit="submitting = true">
                 @csrf
                 <div>
-                    <label class="block text-xs font-semibold text-gray-600 mb-1">Injection Cash Size (KES) *</label>
-                    <input name="amount" type="number" required placeholder="e.g. 100000" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500">
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Funding Source *</label>
+                    <select name="funding_source" x-model="source" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs font-semibold text-gray-700">
+                        <option value="central_vault">🏦 Pull from Central Vault (Avail: KES {{ number_format($centralVaultAvailable, 2) }})</option>
+                        <option value="board_injection">💼 External Board / Seed Capital Injection</option>
+                    </select>
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-gray-600 mb-1">Transaction / Bank Reference Code (Optional)</label>
-                    <input name="transaction_code" type="text" placeholder="e.g. MPESA-REF-XYZ" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs focus:ring-blue-500">
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Allocation / Injection Amount (KES) *</label>
+                    <input name="amount" type="number" step="0.01" min="1" x-model.number="amount" required placeholder="e.g. 25000" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs font-mono">
+                    <p x-show="source === 'central_vault'" class="text-[10px] mt-1 font-mono" :class="amount > centralMax ? 'text-red-600 font-bold' : 'text-blue-600'">
+                        <span x-text="amount > centralMax ? '⚠️ Exceeds Central Vault available cash!' : 'Remaining Central Vault after transfer: KES ' + Math.max(0, centralMax - (amount || 0)).toLocaleString('en-US', {minimumFractionDigits: 2})"></span>
+                    </p>
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-gray-600 mb-1">Board Memo / Rationale Reference *</label>
-                    <textarea name="description" rows="3" required placeholder="Describe the source of funds or board minute resolution reference details..." class="w-full text-xs p-2 border border-gray-300 rounded-lg focus:ring-blue-500"></textarea>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Transaction / Reference Code (Optional)</label>
+                    <input name="transaction_code" type="text" placeholder="e.g. TRF-002 or MPESA-REF" class="w-full border border-gray-300 rounded-lg p-2.5 text-xs">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">Board Memo / Rationale *</label>
+                    <textarea name="description" rows="2" required placeholder="Describe allocation or board resolution..." class="w-full text-xs p-2 border border-gray-300 rounded-lg"></textarea>
                 </div>
                 
                 <div class="border-t pt-4 flex justify-end">
-                    <button type="submit" :disabled="submitting" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition">
-                        <span x-text="submitting ? 'Depositing...' : '💸 Confirm Capital Injection'"></span>
+                    <button type="submit" :disabled="submitting || (source === 'central_vault' && amount > centralMax)" class="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition">
+                        <span x-text="submitting ? 'Processing...' : '💸 Confirm Reserve Funding'"></span>
                     </button>
                 </div>
             </form>
+
 
             <!-- 🚀 NEW ACTION TRIGGER BACK-LINK IN THE RESERVES TOP ROW BAR -->
             @hasanyrole('admin|treasurer')
@@ -153,6 +191,19 @@
                                         <span class="bg-gray-100 text-gray-600 font-semibold px-1.5 py-0.5 rounded">
                                             💼 Admin: {{ $tx->officer_name ?? 'System Automated' }}
                                         </span>
+
+                                                                                @if($tx->type === 'central_vault_allocation')
+                                            <span class="bg-blue-50 text-blue-700 border border-blue-200 font-bold px-1.5 py-0.5 rounded">🏦 From Central Vault</span>
+                                        @elseif($tx->type === 'injection')
+                                            <span class="bg-purple-50 text-purple-700 border border-purple-200 font-bold px-1.5 py-0.5 rounded">💼 Board Injection</span>
+                                        @endif
+
+                                        @if(($tx->principal_component ?? 0) > 0 || ($tx->interest_component ?? 0) > 0 || ($tx->fines_component ?? 0) > 0)
+                                            <span class="bg-teal-50 text-teal-700 font-mono font-bold px-1.5 py-0.5 rounded">Principal: KES {{ number_format($tx->principal_component, 2) }}</span>
+                                            <span class="bg-emerald-50 text-emerald-700 font-mono font-bold px-1.5 py-0.5 rounded">Interest: KES {{ number_format($tx->interest_component, 2) }}</span>
+                                            <span class="bg-amber-50 text-amber-700 font-mono font-bold px-1.5 py-0.5 rounded">Fines: KES {{ number_format($tx->fines_component, 2) }}</span>
+                                        @endif
+
                                     </div>
                                 </td>
                                 <!-- REFERENCE CODE CELL -->

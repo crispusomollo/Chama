@@ -28,6 +28,17 @@
             <span class="text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded border {{ $reconciliationVarianceDelta == 0 ? 'bg-slate-800 text-green-400 border-slate-700' : 'bg-red-950 text-red-400 border-red-900' }}">
                 Status: {{ $reconciliationVarianceDelta == 0 ? '🏆 Balanced & Verified' : '⚠️ Audit Discrepancy Flagged' }}
             </span>
+                        <div class="flex items-center gap-2">
+                <a href="{{ route('financials.reconciliation_pdf') }}" target="_blank" class="bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 text-[10px] font-bold px-2.5 py-1 rounded-full transition">
+                    🖨️ Reconciliation PDF
+                </a>
+                @if($reconciliationVarianceDelta == 0)
+                    <span class="bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider">Status: 🏆 Balanced & Verified</span>
+                @else
+                    <span class="bg-red-500/10 text-red-400 border border-red-500/30 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider">Status: ⚠️ Audit Discrepancy Flagged</span>
+                @endif
+            </div>
+
         </div>
 
         <!-- 🚀 SINGLE-SOURCE POWERED METRICS GRID REGISTER ROW -->
@@ -99,70 +110,21 @@
         @endif
     </div>
 
-    <!-- 🏦 SUB-VAULT LIQUIDITY PARTITIONS & INTERNAL TRANSFER DESK -->
-    <div class="bg-white rounded-xl shadow border border-gray-100 p-5 space-y-4">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-gray-100 pb-3">
-            <div>
-                <h3 class="font-bold text-gray-800 text-sm">🏦 Chama Vault Partitions & Internal Capital Allocation</h3>
-                <p class="text-[11px] text-gray-500">Allocate funds from the Central Collections Vault into the Loan Reserve or Expenses Sub-Vault.</p>
-            </div>
-            <span class="text-[10px] font-mono font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                Total Physical Cash: KES {{ number_format($currentVaultReserveBalance, 2) }}
-            </span>
-        </div>
-
-        <!-- 3 Sub-Vault Balance Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="p-3.5 rounded-xl bg-blue-50/50 border border-blue-100">
-                <span class="text-[10px] font-bold text-blue-700 uppercase">1. Central Collections Vault</span>
-                <div class="font-mono text-base font-black text-blue-900 mt-1">KES {{ number_format($centralVaultBalance, 2) }}</div>
-                <p class="text-[10px] text-blue-600/80 mt-0.5">Member contributions & welfare pool</p>
-            </div>
-            <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-100">
-                <span class="text-[10px] font-bold text-emerald-700 uppercase">2. Loan Funding Reserve</span>
-                <div class="font-mono text-base font-black text-emerald-900 mt-1">KES {{ number_format($loanReserveBalance, 2) }}</div>
-                <p class="text-[10px] text-emerald-600/80 mt-0.5">Dedicated lending & repayment vault</p>
-            </div>
-            <div class="p-3.5 rounded-xl bg-amber-50/50 border border-amber-100">
-                <span class="text-[10px] font-bold text-amber-700 uppercase">3. Expenses Sub-Vault</span>
-                <div class="font-mono text-base font-black text-amber-900 mt-1">KES {{ number_format($expensesVaultBalance, 2) }}</div>
-                <p class="text-[10px] text-amber-600/80 mt-0.5">Allocated operational budget till</p>
-            </div>
-        </div>
-
-        <!-- Internal Transfer Form -->
-        <form method="POST" action="{{ route('financials.vault_transfer') }}" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end pt-2 border-t border-gray-100 text-xs">
-            @csrf
-            <div>
-                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Destination Sub-Vault *</label>
-                <select name="destination_vault" required class="w-full border border-gray-300 rounded-lg p-2 text-xs font-semibold text-gray-700">
-                    <option value="loan_reserve">💰 Loan Funding Reserve</option>
-                    <option value="expenses_vault">💸 Expenses Sub-Vault</option>
-                </select>
-            </div>
-            <div>
-                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Amount (KES) *</label>
-                <input type="number" step="0.01" min="1" max="{{ $centralVaultBalance }}" name="amount" required placeholder="e.g. 20000" class="w-full border border-gray-300 rounded-lg p-2 text-xs font-mono">
-            </div>
-            <div>
-                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Ref Code (Optional)</label>
-                <input type="text" name="transaction_code" placeholder="e.g. ALLOC-001" class="w-full border border-gray-300 rounded-lg p-2 text-xs font-mono">
-            </div>
-            <div>
-                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Allocation Memo *</label>
-                <input type="text" name="description" required placeholder="e.g. Q4 operational float" class="w-full border border-gray-300 rounded-lg p-2 text-xs">
-            </div>
-            <div>
-                <button type="submit" class="w-full bg-slate-900 hover:bg-black text-white font-bold text-xs p-2.5 rounded-lg transition shadow-xs">
-                    🔄 Transfer From Central Vault
-                </button>
-            </div>
-        </form>
-    </div>
-
+    
 
     <!-- 🔥 REFACTORED WORKSPACE SECTOR MATRIX (9-Sector Symmetrical Grid Layout) -->
     <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-3 gap-6">
+
+        <!-- 🏦 SECTOR 0: VAULT MANAGEMENT & CAPITAL ALLOCATION -->
+        <a href="{{ route('financials.vault_management') }}" class="bg-white p-6 rounded-xl shadow border border-gray-100 hover:shadow-md hover:border-blue-200 transition flex flex-col justify-between group animate-fadeIn">
+            <div>
+                <div class="w-12 h-12 bg-gray-50 rounded-xl flex items-center justify-center border border-gray-100 text-2xl group-hover:bg-blue-50 transition">🏦</div>
+                <h3 class="font-bold text-gray-800 group-hover:text-blue-600 text-sm mt-4 transition">Vault Management</h3>
+                <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">Allocate capital from the Central Collections Vault into sub-vaults and trace every inflow, transfer, and running balance.</p>
+            </div>
+            <div class="text-blue-600 font-bold text-[11px] mt-6 flex items-center gap-1 group-hover:underline">Manage Vaults & Transfers →</div>
+        </a>
+
 
         <!-- 💰 SECTOR 1: LOAN RESERVE POOL -->
         <a href="{{ route('ledger.loan_reserve') }}" class="bg-white p-6 rounded-xl shadow border border-gray-100 hover:shadow-md hover:border-blue-200 transition flex flex-col justify-between group animate-fadeIn">
@@ -265,6 +227,17 @@
             </div>
             <div class="text-blue-600 font-bold text-[11px] mt-6 flex items-center gap-1 group-hover:underline">Open Logs View →</div>
         </a>
+
+        <!-- 🔒 SECTOR 10: FISCAL YEAR-END CLOSING & PERIOD LOCK -->
+        <a href="{{ route('financials.year_close.index') }}" class="bg-white p-6 rounded-xl shadow border border-gray-100 hover:shadow-md hover:border-blue-200 transition flex flex-col justify-between group animate-fadeIn">
+            <div>
+                <div class="w-12 h-12 bg-gray-50 rounded-xl flex items-center justify-center border border-gray-100 text-2xl group-hover:bg-blue-50 transition">🔒</div>
+                <h3 class="font-bold text-gray-800 group-hover:text-blue-600 text-sm mt-4 transition">Year-End Closing</h3>
+                <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">Close completed fiscal years, lock historical accounting entries against tampering, and roll forward net retained balances.</p>
+            </div>
+            <div class="text-blue-600 font-bold text-[11px] mt-6 flex items-center gap-1 group-hover:underline">Open Year-End Desk →</div>
+        </a>
+
 
 
     </div>

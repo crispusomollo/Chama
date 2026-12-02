@@ -42,9 +42,24 @@ class ExpenseController extends Controller
             2
         );*/
 
-        $expensesVaultBalance = \DB::table('expenses_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+        $expensesVaultBalance = round(
+            \DB::table('expenses_vault_ledgers')->sum('credit')
+            - \DB::table('expenses_vault_ledgers')->sum('debit'),
+            2
+        );
 
-        return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal', 'expensesVaultBalance'));
+        $vaultMovements = \DB::table('expenses_vault_ledgers')
+            ->leftJoin('users', 'expenses_vault_ledgers.user_id', '=', 'users.id')
+            ->select('expenses_vault_ledgers.*', 'users.name as officer_name')
+            ->orderBy('expenses_vault_ledgers.id', 'desc')
+            ->limit(10)
+            ->get();
+
+        return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal', 'expensesVaultBalance', 'vaultMovements'));
+
+        //$expensesVaultBalance = \DB::table('expenses_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0;
+
+        //return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal', 'expensesVaultBalance'));
 
         //return view('financials.expenses', compact('expenses', 'categoryTotals', 'grossExpensesTotal', 'expensesVaultBalance'));
 
@@ -148,8 +163,9 @@ class ExpenseController extends Controller
 
 
         // Execute database transaction block to ensure data consistency
-        return \DB::transaction(function () use ($request, $attachmentPath) {
-            
+        //return \DB::transaction(function () use ($request, $attachmentPath) {
+        return \DB::transaction(function () use ($request, $attachmentPath, $expensesVaultBalance) {
+
             $expense = Expense::create([
                 'expense_date'        => $request->expense_date,
                 'category'            => $request->category,
@@ -241,7 +257,7 @@ class ExpenseController extends Controller
     /**
      * Erase an erroneous voucher record and wipe attached scan slips from storage disks safely.
      */
-    public function destroy($id)
+    /*public function destroy($id)
     {
         if (!Auth::user()->hasRole('admin')) { abort(403, 'Unauthorized structural erasure action.'); }
 
@@ -255,7 +271,59 @@ class ExpenseController extends Controller
 
         return redirect()->route('expenses.index')
             ->with('success', '🗑️ Expenditure voucher record cleared and sub-ledger tracks re-balanced successfully.');
+    }*/
+    
+    /**
+     * Erase an erroneous voucher record and wipe attached scan slips from storage disks safely.
+     */
+    public function destroy($id)
+    {
+        if (!Auth::user()->hasRole('admin')) { abort(403, 'Unauthorized structural erasure action.'); }
+
+        $expense = Expense::findOrFail($id);
+
+        \DB::transaction(function () use ($expense) {
+            $currentBal = round(
+                \DB::table('expenses_vault_ledgers')->sum('credit')
+                - \DB::table('expenses_vault_ledgers')->sum('debit'),
+                2
+            );
+
+            /*\DB::table('expenses_vault_ledgers')->insert([
+                'type'             => 'central_vault_allocation',
+                'transaction_code' => 'REV-EXP-' . $expense->id,
+                'description'      => "🔄 REVERSAL CREDIT: Restored deleted Expense Voucher #{$expense->id} to Expenses Sub-Vault.",
+                'debit'            => 0,
+                'credit'           => $expense->amount,
+                'balance'          => round($currentBal + $expense->amount, 2),
+                'user_id'          => Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);*/
+
+            \DB::table('expenses_vault_ledgers')->insert([
+                'type'             => 'expense_reversal',
+                'transaction_code' => 'REV-EXP-' . $expense->id,
+                'description'      => "🔄 REVERSAL CREDIT: Restored deleted Expense Voucher #{$expense->id} to Expenses Sub-Vault.",
+                'debit'            => 0,
+                'credit'           => $expense->amount,
+                'balance'          => round($currentBal + $expense->amount, 2),
+                'user_id'          => Auth::id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
+            if ($expense->attachment_path && Storage::disk('public')->exists($expense->attachment_path)) {
+                Storage::disk('public')->delete($expense->attachment_path);
+            }
+
+            $expense->delete();
+        });
+
+        return redirect()->route('expenses.index')
+            ->with('success', '🗑️ Expenditure voucher record cleared and Expenses Sub-Vault balance restored.');
     }
+
 
     /**
      * Compile and stream a comprehensive historical expenditure book straight to an Excel Spreadsheet file format.
