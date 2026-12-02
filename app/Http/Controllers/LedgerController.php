@@ -672,7 +672,7 @@ class LedgerController extends Controller
     /**
      * Export the filtered loan reserve transaction logs into an Excel CSV sheet format.
      */
-    public function exportReserveExcel(Request $request)
+    /*public function exportReserveExcel(Request $request)
     {
         $query = DB::table('loan_reserves')
             ->leftJoin('loans', 'loan_reserves.loan_id', '=', 'loans.id')
@@ -693,7 +693,31 @@ class LedgerController extends Controller
         $csvText = implode("\n", array_map(function($line) { return is_array($line) ? implode(",", $line) : $line; }, $csvLines));
 
         return response()->streamDownload(function () use ($csvText) { echo $csvText; }, 'Loan_Reserve_Report.csv');
+    }*/
+
+        public function exportReserveExcel(Request $request)
+    {
+        $query = DB::table('loan_reserves')
+            ->leftJoin('users', 'loan_reserves.user_id', '=', 'users.id')
+            ->select('loan_reserves.*', 'users.name as officer_name')
+            ->orderBy('loan_reserves.id', 'asc');
+
+        if ($request->filled('type')) { $query->where('loan_reserves.type', $request->type); }
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(fn($q) => $q->where('loan_reserves.transaction_code', 'like', "%{$s}%")->orWhere('loan_reserves.description', 'like', "%{$s}%"));
+        }
+
+        $transactions = $query->get();
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        return response()->streamDownload(function () use ($transactions, $currency) {
+            echo view('financials.exports.reserve_excel', compact('transactions', 'currency'))->render();
+        }, 'Chama_Loan_Reserve_Statement_' . date('Ymd') . '.xls', [
+            'Content-Type' => 'application/vnd.ms-excel',
+        ]);
     }
+
 
     /**
      * Stream an uneditable landscape A4 financial statement for reserve capital transactions.
