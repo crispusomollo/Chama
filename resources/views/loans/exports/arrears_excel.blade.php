@@ -1,37 +1,31 @@
-@php
-    $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA DEFAULTERS ARREARS REGISTRY';
-    $currencyBase  = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
-@endphp
-
-<table>
-    <thead>
-        <tr>
-            <th colspan="6" style="font-size: 16px; font-weight: bold; text-align: center;">{{ strtoupper($brandingTitle) }}</th>
-        </tr>
-        <tr>
-            <th colspan="6" style="font-size: 11px; text-align: center; color: #555;">Generated on: {{ now()->format('d M Y H:i') }} | Base Unit: {{ $currencyBase }}</th>
-        </tr>
-        <tr></tr>
-        <tr style="background-color: #f3f4f6; font-weight: bold;">
-            <th>Loan Account Ref</th>
+@include('partials.excel_letterhead', ['reportName' => 'OVERDUE LOAN ARREARS DEFAULTERS REGISTER', 'colspan' => 6])
+        <tr style="background-color: #0f172a; color: #ffffff; font-weight: bold;">
+            <th>Loan ID</th>
             <th>Borrower Full Name</th>
-            <th>Trapped Principal Balance ({{ $currencyBase }})</th>
-            <th>Accumulated Fines ({{ $currencyBase }})</th>
-            <th>Missed Due Date Milestone</th>
-            <th>Phone Contact Info</th>
+            <th>Contact Phone</th>
+            <th style="text-align: right;">Principal Balance</th>
+            <th style="text-align: right;">Accrued Fines</th>
+            <th>Maturity Due Date</th>
         </tr>
     </thead>
     <tbody>
+        @php $sBal = 0; $sPen = 0; @endphp
         @foreach($loans as $loan)
+            @php $sBal += $loan->balance; $sPen += ($loan->penalty_amount ?? 0); @endphp
             <tr>
-                <td>#LN-{{ str_pad($loan->id, 5, '0', STR_PAD_LEFT) }}</td>
-                <td>{{ $loan->borrower->full_name }}</td>
-                <td>{{ number_format($loan->balance, 2, '.', '') }}</td>
-                <td>{{ number_format($loan->penalty_amount ?? 0, 2, '.', '') }}</td>
+                <td>#LN-{{ $loan->id }}</td>
+                <td style="font-weight: bold;">{{ $loan->borrower->full_name ?? 'Unknown' }}</td>
+                <td>'{{ $loan->borrower->contact_no ?? 'N/A' }}</td>
+                <td style="text-align: right; color: #dc2626; font-weight: bold;">{{ number_format($loan->balance, 2) }}</td>
+                <td style="text-align: right; color: #d97706; font-weight: bold;">{{ number_format($loan->penalty_amount ?? 0, 2) }}</td>
                 <td>{{ $loan->due_date }}</td>
-                <td>{{ $loan->borrower->contact_no ?? 'N/A' }}</td>
             </tr>
         @endforeach
+        <tr style="background-color: #f1f5f9; font-weight: bold;">
+            <td colspan="3" style="text-align: right;">ARREARS TOTALS:</td>
+            <td style="text-align: right; color: #dc2626; border-bottom: 2px double #0f172a;">{{ number_format($sBal, 2) }}</td>
+            <td style="text-align: right; color: #d97706; border-bottom: 2px double #0f172a;">{{ number_format($sPen, 2) }}</td>
+            <td></td>
+        </tr>
     </tbody>
 </table>
-

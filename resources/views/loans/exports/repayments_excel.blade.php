@@ -1,42 +1,37 @@
-@php
-    $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA LOAN REPAYMENTS LEDGER';
-    $currencyBase  = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
-@endphp
-
-<table>
-    <thead>
-        <tr>
-            <th colspan="5" style="font-size: 16px; font-weight: bold; text-align: center;">{{ strtoupper($brandingTitle) }}</th>
-        </tr>
-        <tr>
-            <th colspan="5" style="font-size: 11px; text-align: center; color: #555;">Generated on: {{ now()->format('d M Y H:i') }} | Base Unit: {{ $currencyBase }}</th>
-        </tr>
-        <tr></tr>
-                <tr style="background-color: #f3f4f6; font-weight: bold;">
-            <th>Loan ID Link</th>
+@include('partials.excel_letterhead', ['reportName' => 'LOAN REPAYMENTS COLLECTION AUDIT LOG', 'colspan' => 8])
+        <tr style="background-color: #0f172a; color: #ffffff; font-weight: bold;">
+            <th>Loan ID</th>
             <th>Borrower Full Name</th>
-            <th>Total Recovered ({{ $currencyBase }})</th>
-            <th>Principal ({{ $currencyBase }})</th>
-            <th>Interest ({{ $currencyBase }})</th>
-            <th>Fines ({{ $currencyBase }})</th>
-            <th>Used Payment Method</th>
-            <th>Transaction Posting Date</th>
+            <th style="text-align: right;">Total Recovered</th>
+            <th style="text-align: right;">Principal</th>
+            <th style="text-align: right;">Interest</th>
+            <th style="text-align: right;">Fines</th>
+            <th>Payment Method</th>
+            <th>Payment Date</th>
         </tr>
     </thead>
     <tbody>
+        @php $sTot = 0; $sPrin = 0; $sInt = 0; $sFine = 0; @endphp
         @foreach($latestRepayments as $item)
+            @php $sTot += $item->amount; $sPrin += ($item->principal_paid ?? 0); $sInt += ($item->interest_paid ?? 0); $sFine += ($item->fines_paid ?? 0); @endphp
             <tr>
                 <td>#LN-{{ $item->loan_id }}</td>
-                <td>{{ $item->loan->borrower->full_name ?? 'Unknown' }}</td>
-                <td>{{ number_format($item->amount, 2, '.', '') }}</td>
-                <td>{{ number_format($item->principal_paid ?? 0, 2, '.', '') }}</td>
-                <td>{{ number_format($item->interest_paid ?? 0, 2, '.', '') }}</td>
-                <td>{{ number_format($item->fines_paid ?? 0, 2, '.', '') }}</td>
+                <td style="font-weight: bold;">{{ $item->loan->borrower->full_name ?? 'Unknown' }}</td>
+                <td style="text-align: right; color: #15803d; font-weight: bold;">{{ number_format($item->amount, 2) }}</td>
+                <td style="text-align: right;">{{ number_format($item->principal_paid ?? 0, 2) }}</td>
+                <td style="text-align: right; color: #15803d;">{{ number_format($item->interest_paid ?? 0, 2) }}</td>
+                <td style="text-align: right; color: #d97706;">{{ number_format($item->fines_paid ?? 0, 2) }}</td>
                 <td>{{ strtoupper($item->payment_method ?? 'CASH') }}</td>
                 <td>{{ $item->payment_date }}</td>
             </tr>
         @endforeach
+        <tr style="background-color: #f1f5f9; font-weight: bold;">
+            <td colspan="2" style="text-align: right;">COLLECTION TOTALS:</td>
+            <td style="text-align: right; color: #15803d; border-bottom: 2px double #0f172a;">{{ number_format($sTot, 2) }}</td>
+            <td style="text-align: right; border-bottom: 2px double #0f172a;">{{ number_format($sPrin, 2) }}</td>
+            <td style="text-align: right; color: #15803d; border-bottom: 2px double #0f172a;">{{ number_format($sInt, 2) }}</td>
+            <td style="text-align: right; color: #d97706; border-bottom: 2px double #0f172a;">{{ number_format($sFine, 2) }}</td>
+            <td colspan="2"></td>
+        </tr>
     </tbody>
-
 </table>
-

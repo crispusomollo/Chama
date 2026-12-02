@@ -6,11 +6,14 @@
 </head>
 <body style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
 
+    @php $currency = $currency ?? (\App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES'); @endphp
+
     @include('partials.report_letterhead', [
         'reportName'     => 'LOAN REPAYMENTS COLLECTION AUDIT LOG',
         'reportSubtitle' => 'Itemized Recovery Register (Principal, Interest & Fines Breakdown)',
         'currency'       => $currency,
     ])
+
 
     <table class="std-table">
         <thead>
