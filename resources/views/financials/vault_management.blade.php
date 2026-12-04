@@ -11,9 +11,19 @@
             <h2 class="text-xl font-bold text-gray-800">🏦 Chama Vault Management & Capital Allocation</h2>
             <p class="text-xs text-gray-500 mt-0.5">Transfer funds from the Central Collections Vault to sub-vaults and trace real-time balances after every movement.</p>
         </div>
-        <a href="{{ route('financials.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition">
-            ← Back to Control Hub
-        </a>
+        
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('financials.vault_management.excel', request()->query()) }}" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-emerald-200 transition">
+                📊 Export Excel
+            </a>
+            <a href="{{ route('financials.vault_management.pdf', request()->query()) }}" target="_blank" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-red-200 transition">
+                🖨️ Export PDF
+            </a>
+            <a href="{{ route('financials.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition">
+                ← Back to Control Hub
+            </a>
+        </div>
+
     </div>
 
     <!-- SUB-VAULT PARTITIONS & INTERNAL TRANSFER DESK (MOVED FROM FINANCIALS HUB) -->

@@ -718,6 +718,56 @@ class LedgerController extends Controller
         ]);
     }
 
+        private function getFilteredCentralVaultRows(Request $request)
+    {
+        $query = DB::table('central_vault_ledgers')
+            ->leftJoin('users', 'central_vault_ledgers.user_id', '=', 'users.id')
+            ->select('central_vault_ledgers.*', 'users.name as officer_name');
+
+        if ($request->filled('type')) {
+            $query->where('central_vault_ledgers.type', $request->type);
+        }
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(fn($q) => $q->where('central_vault_ledgers.transaction_code', 'like', "%{$s}%")
+                ->orWhere('central_vault_ledgers.description', 'like', "%{$s}%"));
+        }
+
+        return $query->orderBy('central_vault_ledgers.id', 'asc')->get();
+    }
+
+    public function exportVaultManagementPdf(Request $request)
+    {
+        $centralTransactions  = $this->getFilteredCentralVaultRows($request);
+        $centralVaultBalance  = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $loanReserveBalance   = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+        $expensesVaultBalance = round(DB::table('expenses_vault_ledgers')->sum('credit') - DB::table('expenses_vault_ledgers')->sum('debit'), 2);
+        $currency             = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('financials.exports.vault_management_pdf', compact(
+            'centralTransactions', 'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance', 'currency'
+        ))->setPaper('a4', 'landscape');
+
+        return $pdf->download('Chama_Vault_Movements_' . date('Ymd') . '.pdf');
+    }
+
+    public function exportVaultManagementExcel(Request $request)
+    {
+        $centralTransactions  = $this->getFilteredCentralVaultRows($request);
+        $centralVaultBalance  = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $loanReserveBalance   = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+        $expensesVaultBalance = round(DB::table('expenses_vault_ledgers')->sum('credit') - DB::table('expenses_vault_ledgers')->sum('debit'), 2);
+        $currency             = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        return response()->streamDownload(function () use ($centralTransactions, $centralVaultBalance, $loanReserveBalance, $expensesVaultBalance, $currency) {
+            echo view('financials.exports.vault_management_excel', compact(
+                'centralTransactions', 'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance', 'currency'
+            ))->render();
+        }, 'Chama_Vault_Movements_' . date('Ymd') . '.xls', [
+            'Content-Type' => 'application/vnd.ms-excel',
+        ]);
+    }
+
 
     /**
      * Stream an uneditable landscape A4 financial statement for reserve capital transactions.

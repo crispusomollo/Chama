@@ -194,6 +194,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/vault-management', [LedgerController::class, 'vaultManagementIndex'])->name('financials.vault_management');
         Route::post('/vault-transfer', [LedgerController::class, 'transferVaultFunds'])->name('financials.vault_transfer');
 
+        Route::get('/vault-management/export-pdf', [LedgerController::class, 'exportVaultManagementPdf'])->name('financials.vault_management.pdf');
+        Route::get('/vault-management/export-excel', [LedgerController::class, 'exportVaultManagementExcel'])->name('financials.vault_management.excel');
+
         Route::post('/ledger/loan-reserve/inject', [LedgerController::class, 'injectReserveCapital'])->name('ledger.loan_reserve.inject');
         Route::get('/ledger/loan-reserve/export', [LedgerController::class, 'exportLoanReserve'])->name('ledger.loan_reserve.export')->middleware(['auth']);
 
