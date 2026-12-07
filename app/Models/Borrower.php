@@ -310,5 +310,11 @@ class Borrower extends Model
         return $this->hasMany(InsuranceLedger::class);
     }
 
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+
 
 }

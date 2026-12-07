@@ -31,4 +31,21 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+
+    public function chama()
+    {
+        return $this->belongsTo(Chama::class);
+    }
+
+    public function borrower()
+    {
+        return $this->hasOne(Borrower::class);
+    }
+
+    public function isMember(): bool
+    {
+        return $this->borrower()->exists();
+    }
+
 }
