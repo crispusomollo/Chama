@@ -41,7 +41,8 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
                 <div>
                     <label class="block mb-1.5 text-gray-700">Policy Effective Activation Date *</label>
-                    <input type="date" name="effective_from" value="{{ old('effective_from', $rule->effective_from) }}" required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                    <input type="date" name="effective_from" value="{{ old('effective_from', optional($rule->effective_from)->format('Y-m-d')) }}"
+ required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
                 </div>
                 <div>
                     <label class="block mb-1.5 text-gray-700">Gross Monthly Contribution Cap (KES) *</label>

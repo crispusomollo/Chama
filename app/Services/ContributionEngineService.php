@@ -708,9 +708,7 @@ class ContributionEngineService
         }
     }*/
 
-
-
-    public function processArrears()
+    /*public function processArrears()
     {
         $today = Carbon::today();
 
@@ -733,8 +731,59 @@ class ContributionEngineService
             $schedule->penalty += $schedule->rule?->penalty_amount ?? 0;
             $schedule->save();
         }
-    }
+    }*/
 
+
+    public function processArrears()
+    {
+        $today = Carbon::today();
+
+        // Load schedules that are past due and unpaid
+        $overdues = ContributionSchedule::with('borrower', 'rule')
+            ->where('due_date', '<', $today)
+            ->where('status', '!=', 'paid')
+            ->get();
+
+        foreach ($overdues as $schedule) {
+            $borrower = $schedule->borrower;
+            if (!$borrower) {
+                continue;
+            }
+
+            $regDate = $borrower->registration_date
+                ? Carbon::parse($borrower->registration_date)
+                : $borrower->created_at;
+
+            // Skip charging penalties if the period belongs to a time before they registered
+            if ($schedule->period < $regDate->format('Y-m')) {
+                continue;
+            }
+
+            // Respect the policy's grace_days after due_date before marking overdue or fining
+            $graceDays = (int) ($schedule->rule?->grace_days ?? 0);
+            $graceDeadline = Carbon::parse($schedule->due_date)->addDays($graceDays);
+
+            if ($today->lte($graceDeadline)) {
+                continue;
+            }
+
+            // Mark status as overdue
+            if ($schedule->status !== 'overdue') {
+                $schedule->status = 'overdue';
+            }
+
+            // Apply late fee ONLY ONCE per overdue period
+            if (!$schedule->penalty_applied) {
+                $schedule->penalty = round((float) $schedule->penalty + (float) ($schedule->rule?->penalty_amount ?? 0), 2);
+                $schedule->penalty_applied = true;
+                $schedule->last_penalty_date = $today;
+            }
+
+            if ($schedule->isDirty()) {
+                $schedule->save();
+            }
+        }
+    }
 
 
     /*

@@ -132,9 +132,17 @@ class SystemRuleController extends Controller
             'notes'                => 'nullable|string',
         ]);
 
-        $data['active'] = true;
+        //$data['active'] = true;
+
+        //$rule = SystemRule::create($data);
+
+        $data['active'] = $request->boolean('active', true);
 
         $rule = SystemRule::create($data);
+
+        if ($rule->active) {
+            SystemRule::where('id', '!=', $rule->id)->update(['active' => false]);
+        }
 
         /* 🚀 FIXED: Logs the initial array parameters baseline
         \App\Models\AuditLog::create([
@@ -164,6 +172,7 @@ class SystemRuleController extends Controller
             'shares_allocation'    => 'required|numeric|min:0',
             'insurance_allocation' => 'required|numeric|min:0',
             'penalty_amount'       => 'required|numeric|min:0',
+            'overdue_penalty_rate' => 'required|numeric|min:0|max:100',
             'grace_days'           => 'required|integer|min:0',
             'interest_rate'        => 'required|numeric|min:0',
             'loan_multiplier'      => 'required|integer|min:1',
@@ -174,9 +183,19 @@ class SystemRuleController extends Controller
         ]);
 
         // Capture the original state values before committing changes
+        //$oldStateProfile = $rule->only(array_keys($data));
+
+        //$rule->update($data);
+
+                $data['active'] = $request->boolean('active');
+
         $oldStateProfile = $rule->only(array_keys($data));
 
         $rule->update($data);
+
+        if ($rule->active) {
+            SystemRule::where('id', '!=', $rule->id)->update(['active' => false]);
+        }
 
         /* 🚀 FIXED: Captures exact array diff comparisons for absolute visibility
         \App\Models\AuditLog::create([

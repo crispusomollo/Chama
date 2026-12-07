@@ -93,6 +93,15 @@
                 </div>
             </div>
 
+            <div>
+                <label class="block mb-1.5 text-gray-700">Active Rule Set Deployment Lifespan Status</label>
+                    <select name="active" class="w-full border border-gray-300 rounded-lg p-2.5 font-semibold bg-gray-50 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                        <option value="1" selected>🟢 Deploy Active Policy (Enforce system limits across forms)</option>
+                        <option value="0">⚪ Save as Historical Policy (For past Excel records only)</option>
+                    </select>
+            </div>
+
+
             <!-- NOTES STRINGS -->
             <div>
                 <label class="block mb-1.5 text-gray-700">Internal Policy Explanation Memo / Notes</label>
