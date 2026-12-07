@@ -331,6 +331,23 @@ class ReportController extends Controller
         $totalFinesCollectedPeriod     = round((clone $repaymentRevQuery)->sum('fines_paid'), 2);
         $totalPrincipalRecoveredPeriod = round((clone $repaymentRevQuery)->sum('principal_paid'), 2);
 
+        $contribPenQuery = \App\Models\Contribution::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))
+            ->where('type', 'penalty')
+            ->where('is_reversed', false)
+            ->whereYear('contribution_date', $reportYear);
+        if ($reportMonth) {
+            $contribPenQuery->where('contribution_date', 'like', "{$reportMonth}%");
+        }
+        $totalContributionPenaltiesCollected = round($contribPenQuery->sum('amount'), 2);
+
+        $totalRegistrationFeesCollected = round(
+            \App\Models\Contribution::when($borrowerId, fn($q) => $q->where('borrower_id', $borrowerId))
+                ->where('type', 'registration')
+                ->where('is_reversed', false)
+                ->sum('amount'),
+            2
+        );
+
         // 12-Month Interest vs. Fines Breakdown Table for the selected year
         $monthlyRevenueBreakdown = [];
         for ($m = 1; $m <= 12; $m++) {
@@ -506,9 +523,13 @@ class ReportController extends Controller
             'averageTurnaroundDays', 'welfareLossRatio', 'averageSavingsPerMember',
             'loanReserveLiquidityPool',
 
-            'reportYear', 'reportMonth', 'totalInterestCollectedPeriod', 'totalFinesCollectedPeriod',
+            /*'reportYear', 'reportMonth', 'totalInterestCollectedPeriod', 'totalFinesCollectedPeriod',
             'totalPrincipalRecoveredPeriod', 'monthlyRevenueBreakdown', 'policyInterestRate',
-            'projectedMaxLoanBook', 'projectedCollectibleInterest'
+            'projectedMaxLoanBook', 'projectedCollectibleInterest',*/
+
+            'reportYear', 'reportMonth', 'totalInterestCollectedPeriod', 'totalFinesCollectedPeriod',
+            'totalPrincipalRecoveredPeriod', 'totalContributionPenaltiesCollected', 'totalRegistrationFeesCollected',
+            'monthlyRevenueBreakdown', 'policyInterestRate', 'projectedMaxLoanBook', 'projectedCollectibleInterest'
 
         ));
     }
@@ -914,7 +935,7 @@ class ReportController extends Controller
         ];
     }*/
 
-        private function getRawReportDataset(Request $request)
+    private function getRawReportDataset(Request $request)
     {
         $borrowerId  = $request->get('borrower_id');
         $reportYear  = (int) $request->input('year', date('Y'));
@@ -989,6 +1010,7 @@ class ReportController extends Controller
 
         return [
             'brandingTitle'                       => \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA GENERAL FINANCIAL STATEMENT',
+            'isIndividual'                        => (bool) $member,
             'reportScopeLabel'                    => $member ? "INDIVIDUAL FINANCIAL SUMMARY STATEMENT: {$member->full_name}" : "GROUP RECONCILED GENERAL AUDIT BALANCE STATEMENT",
             'revenuePeriodLabel'                  => $reportMonth ?: "Year {$reportYear}",
             'currency'                            => \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES',

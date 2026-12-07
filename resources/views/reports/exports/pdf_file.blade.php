@@ -19,10 +19,12 @@
             </tr>
         </thead>
         <tbody>
+            @if(empty($isIndividual))
             <tr>
                 <td>Total Registered Chama Membership Base</td>
                 <td class="num">{{ $totalMembers }} Profiles</td>
             </tr>
+            @endif
             <tr>
                 <td>Net Cumulative Member Shares Savings</td>
                 <td class="num c-shares">{{ $currency }} {{ number_format($totalSharesSavings, 2) }}</td>
@@ -60,10 +62,12 @@
                 <td>Loan Fines / Penalties Collected ({{ $revenuePeriodLabel ?? date('Y') }})</td>
                 <td class="num c-fines">{{ $currency }} {{ number_format($totalFinesCollected ?? 0, 2) }}</td>
             </tr>
+            @if(empty($isIndividual))
             <tr>
                 <td>Projected Collectible Interest from Available Loan Reserve</td>
                 <td class="num c-insurance">{{ $currency }} {{ number_format($projectedCollectibleInterest ?? 0, 2) }}</td>
             </tr>
+            @endif
             <tr>
                 <td>Active Outstanding Portfolio Debt Risk Liability</td>
                 <td class="num c-danger">{{ $currency }} {{ number_format($activePortfolioRisk, 2) }}</td>
@@ -73,6 +77,7 @@
                 <td class="num c-fines">{{ $currency }} {{ number_format($unpaidPenalties, 2) }}</td>
             </tr>
         </tbody>
+
     </table>
 
 </body>
