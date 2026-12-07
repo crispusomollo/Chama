@@ -104,6 +104,14 @@ class RuleService
         return $rule?->monthly_contribution ?? 0;
     }
 
+    public static function registrationFee(string $period = null): float
+    {
+        $rule = $period
+            ? self::forPeriod($period)
+            : self::current();
+
+        return (float) ($rule?->registration_fee ?? 1000);
+    }
 
     public static function sharesAllocation(
         string $period = null

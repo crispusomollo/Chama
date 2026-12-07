@@ -31,6 +31,7 @@ class SettingService
         'monthly_contribution' => 1300,
         'shares_allocation' => 1000,
         'insurance_allocation' => 300,
+        'registration_fee' => 1000,
 
         // Penalties
         'penalty_amount' => 100,
@@ -147,6 +148,15 @@ class SettingService
             self::DEFAULTS['insurance_allocation']
         );
     }
+
+    public static function registrationFee(): float
+    {
+        return (float) self::get(
+            'registration_fee',
+            self::DEFAULTS['registration_fee']
+        );
+    }
+
 
     /*
     |--------------------------------------------------------------------------

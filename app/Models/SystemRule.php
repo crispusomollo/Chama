@@ -6,34 +6,25 @@ use Illuminate\Database\Eloquent\Model;
 
 class SystemRule extends Model
 {
-    protected $fillable = [
-
+        protected $fillable = [
+        'chama_id',
         'name',
-
         'effective_from',
-
         'monthly_contribution',
-
+        'registration_fee',
         'shares_allocation',
-
         'insurance_allocation',
-
         'penalty_amount',
-
+        'overdue_penalty_rate',
         'grace_days',
-
         'interest_rate',
-
         'loan_multiplier',
-
         'max_repayment_months',
-        
         'exit_refund_percentage',
-
         'active',
-
         'notes',
     ];
+
 
     protected $casts = [
 

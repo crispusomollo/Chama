@@ -61,7 +61,7 @@
                 <tr class="{{ $index % 2 === 0 ? '' : 'bg-stripe' }}">
                     <td class="font-mono" style="color: #9ca3af;">{{ $index + 1 }}</td>
                     <td class="text-left font-bold" style="color: #111827;">{{ $row->full_name }}</td>
-                    <td style="color: #9ca3af; font-weight: bold;">Ledger</td>
+                    <td style="color: #9ca3af; font-weight: bold;">{{ $row->reg_year ?? '—' }}</td>
                     
                     @foreach($availableYears as $year)
                         @if($yearRulesMap[$year]['has_split'])

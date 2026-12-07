@@ -118,12 +118,14 @@ class SystemRuleController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'effective_from'       => 'required|date',
+            //'effective_from'       => 'required|date',
+            'effective_from'       => 'required|date|before_or_equal:today',
             'monthly_contribution' => 'required|numeric|min:1',
+            'registration_fee'     => 'required|numeric|min:0',
             'shares_allocation'    => 'required|numeric|min:0',
             'insurance_allocation' => 'required|numeric|min:0',
             'penalty_amount'       => 'required|numeric|min:0',
-            'overdue_penalty_rate'   => 'required|numeric|min:0|max:100',
+            'overdue_penalty_rate' => 'required|numeric|min:0|max:100',
             'grace_days'           => 'required|integer|min:0',
             'interest_rate'        => 'required|numeric|min:0',
             'loan_multiplier'      => 'required|integer|min:1',
@@ -131,6 +133,17 @@ class SystemRuleController extends Controller
             'exit_refund_percentage' => 'required|numeric|min:0|max:100',
             'notes'                => 'nullable|string',
         ]);
+
+        $totalSplit = round((float) $data['shares_allocation'] + (float) $data['insurance_allocation'], 2);
+        $grossCap   = round((float) $data['monthly_contribution'], 2);
+
+        if (abs($totalSplit - $grossCap) > 0.001) {
+            return back()
+                ->withInput()
+                ->withErrors([
+                    'insurance_allocation' => "Allocation mismatch: Shares (" . number_format($data['shares_allocation'], 2) . ") + Insurance (" . number_format($data['insurance_allocation'], 2) . ") must equal the Gross Monthly Contribution Cap (" . number_format($grossCap, 2) . ").",
+                ]);
+        }
 
         //$data['active'] = true;
 
@@ -167,8 +180,10 @@ class SystemRuleController extends Controller
     public function update(Request $request, SystemRule $rule)
     {
         $data = $request->validate([
-            'effective_from'       => 'required|date',
+            //'effective_from'       => 'required|date',
+            'effective_from'       => 'required|date|before_or_equal:today',
             'monthly_contribution' => 'required|numeric|min:1',
+            'registration_fee'     => 'required|numeric|min:0',
             'shares_allocation'    => 'required|numeric|min:0',
             'insurance_allocation' => 'required|numeric|min:0',
             'penalty_amount'       => 'required|numeric|min:0',
@@ -182,12 +197,23 @@ class SystemRuleController extends Controller
             'active'               => 'nullable|boolean',
         ]);
 
+        $totalSplit = round((float) $data['shares_allocation'] + (float) $data['insurance_allocation'], 2);
+        $grossCap   = round((float) $data['monthly_contribution'], 2);
+
+        if (abs($totalSplit - $grossCap) > 0.001) {
+            return back()
+                ->withInput()
+                ->withErrors([
+                    'insurance_allocation' => "Allocation mismatch: Shares (" . number_format($data['shares_allocation'], 2) . ") + Insurance (" . number_format($data['insurance_allocation'], 2) . ") must equal the Gross Monthly Contribution Cap (" . number_format($grossCap, 2) . ").",
+                ]);
+        }
+
         // Capture the original state values before committing changes
         //$oldStateProfile = $rule->only(array_keys($data));
 
         //$rule->update($data);
-
-                $data['active'] = $request->boolean('active');
+                
+        $data['active'] = $request->boolean('active');
 
         $oldStateProfile = $rule->only(array_keys($data));
 

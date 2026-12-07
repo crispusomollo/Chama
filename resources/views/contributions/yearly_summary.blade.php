@@ -42,17 +42,20 @@
     </div>
 
     {{-- MAIN STATEMENTS DATA GRID LEDGER MATRIX --}}
-    <div class="bg-white p-6 rounded-xl shadow border border-gray-100 overflow-x-auto">
-        <table class="w-full text-left border-collapse border border-gray-200 min-w-max text-xs">
+    <div class="bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+        <div class="overflow-x-auto">
+
+        <table class="w-full text-left border-separate border-spacing-0 border border-gray-200 min-w-max text-xs">
             <thead>
                 <tr class="bg-gray-100 text-gray-700 font-bold text-center border-b border-gray-200">
-                    <th class="p-3 border-r border-gray-200" rowspan="2">#</th>
-                    <th class="p-3 border-r border-gray-200" rowspan="2">Member Profile Name</th>
-                    <th class="p-3 border-r border-gray-200" rowspan="2">Year Anchor</th>
+                    <th class="p-3 border-r border-b border-gray-200" style="position: sticky; left: 0px; z-index: 30; background-color: #f3f4f6; width: 42px; min-width: 42px; max-width: 42px;" rowspan="2">#</th>
+                    <th class="p-3 border-r border-b border-gray-200 text-left" style="position: sticky; left: 42px; z-index: 30; background-color: #f3f4f6; white-space: nowrap; box-shadow: 2px 0 5px -2px rgba(0,0,0,0.08);" rowspan="2">Member Profile Name</th>
+                    <th class="p-3 border-r border-b border-gray-200" rowspan="2">Reg. Year</th>
+
                     @foreach($availableYears as $year)
                         <th class="p-2 border-r border-gray-200" colspan="{{ $yearRulesMap[$year]['has_split'] ? 3 : 1 }}">{{ $year }}</th>
                     @endforeach
-                    <th class="p-2 bg-indigo-900 text-gray-200 border-l border-indigo-950" colspan="3">MEMBER GRAND TOTALS</th>
+                    <th class="p-2 bg-indigo-900 text-black border-l border-indigo-950" colspan="3">MEMBER GRAND TOTALS</th>
                 </tr>
                 <tr class="bg-gray-50 text-gray-600 font-semibold text-center border-b border-gray-200">
                     @foreach($availableYears as $year)
@@ -72,9 +75,10 @@
             <tbody>
                 @foreach($matrixReportData as $index => $row)
                     <tr class="hover:bg-gray-50/70 border-b border-gray-100 font-medium text-center text-gray-800">
-                        <td class="p-3 border-r border-gray-100 bg-gray-50/50 text-gray-400 font-bold font-mono">{{ $index + 1 }}</td>
-                        <td class="p-3 border-r border-gray-100 font-bold text-left text-gray-900 bg-gray-50/30">{{ $row->full_name }}</td>
-                        <td class="p-3 border-r border-gray-100 text-gray-400 font-mono">Ledger</td>
+                        <td class="p-3 border-r border-b border-gray-100 text-gray-400 font-bold font-mono" style="position: sticky; left: 0px; z-index: 20; background-color: #f9fafb; width: 42px; min-width: 42px; max-width: 42px;">{{ $index + 1 }}</td>
+                        <td class="p-3 border-r border-b border-gray-100 font-bold text-left text-gray-900" style="position: sticky; left: 42px; z-index: 20; background-color: #ffffff; white-space: nowrap; box-shadow: 2px 0 5px -2px rgba(0,0,0,0.08);">{{ $row->full_name }}</td>
+                        <td class="p-3 border-r border-b border-gray-100 text-indigo-600 font-bold font-mono">{{ $row->reg_year ?? '—' }}</td>
+
                         @foreach($availableYears as $year)
                             @if($yearRulesMap[$year]['has_split'])
                                 <td class="p-2 border-r border-gray-100 font-mono text-green-600">{{ number_format($row->yearly_slots[$year]->shares, 2) }}</td>
@@ -108,6 +112,7 @@
                 </tr>
             </tfoot>
         </table>
+    </div>
     </div>
 
         {{-- DYNAMIC ANNUAL GRAND TOTAL RECONCILIATION BLOCKS SECTION --}}

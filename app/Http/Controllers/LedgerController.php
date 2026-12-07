@@ -184,8 +184,13 @@ class LedgerController extends Controller
 
         // 1. GROSS SYSTEM INFLOWS POOL (Member Contributions + External Board Injections + Loan Repayments)
         //$totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
-        $totalContributionsInVault = round(
+        /*$totalContributionsInVault = round(
             DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit')
+            - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
+            2
+        );*/
+        $totalContributionsInVault = round(
+            DB::table('central_vault_ledgers')->whereIn('type', ['contribution_deposit', 'contribution_penalty'])->sum('credit')
             - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
             2
         );
@@ -238,8 +243,13 @@ class LedgerController extends Controller
     public function exportReconciliationPdf()
     {
         //$totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
-        $totalContributionsInVault = round(
+        /*$totalContributionsInVault = round(
             DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit')
+            - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
+            2
+        );*/
+        $totalContributionsInVault = round(
+            DB::table('central_vault_ledgers')->whereIn('type', ['contribution_deposit', 'contribution_penalty'])->sum('credit')
             - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
             2
         );

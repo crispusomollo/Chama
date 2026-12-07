@@ -40,14 +40,18 @@
     {{-- STANDARDIZED REGISTER ROWS DATA SHEET (REUSABLE COMPONENT TABLE) --}}
     <div class="space-y-3">
         <!-- 🔥 INTEGRATED YOUR PREFERRED CHAMA-TABLE COMPONENT HERE -->
-        <x-chama-table :headers="['Effective Milestone Date', 'Monthly Target', 'Shares Asset Allotment', 'Insurance Pool Fund', 'Interest Rate', 'Policy Status', 'Action Link']">
+                <x-chama-table :headers="['Effective Milestone Date', 'Reg. Fee', 'Monthly Target', 'Shares Asset', 'Insurance Pool', 'Interest Rate', 'Policy Status', 'Action Link']">
             @foreach($rules as $rule)
                 <tr class="hover:bg-gray-50/50 transition">
                     
                     {{-- EFFECTIVE DATE --}}
                     <td class="p-3.5 font-mono font-bold text-gray-800 text-xs">
-                        {{-- 🔥 FIXED: Carbon parsing protects against potential missing date casts on your model --}}
                         {{ \Carbon\Carbon::parse($rule->effective_from)->format('d M Y') }}
+                    </td>
+
+                    {{-- REGISTRATION FEE --}}
+                    <td class="p-3.5 text-xs font-bold text-indigo-700">
+                        KES {{ number_format($rule->registration_fee ?? 1000, 2) }}
                     </td>
 
                     {{-- MONTHLY CONTRIBUTION TOTAL --}}

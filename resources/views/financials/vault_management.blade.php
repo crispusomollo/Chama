@@ -95,7 +95,7 @@
             <form method="GET" action="{{ route('financials.vault_management') }}" class="flex flex-wrap gap-2 text-xs">
                 <select name="type" onchange="this.form.submit()" class="border border-gray-300 rounded-lg p-1.5 text-xs text-gray-700">
                     <option value="">All Movement Types</option>
-                    <option value="contribution_deposit" {{ request('type') === 'contribution_deposit' ? 'selected' : '' }}>Member Contributions (+)</option>
+                    <option value="contribution_penalty" {{ request('type') === 'contribution_penalty' ? 'selected' : '' }}>Late Contribution Penalties (+)</option>
                     <option value="transfer_to_loan_reserve" {{ request('type') === 'transfer_to_loan_reserve' ? 'selected' : '' }}>Transfer -> Loan Reserve (-)</option>
                     <option value="transfer_to_expenses_vault" {{ request('type') === 'transfer_to_expenses_vault' ? 'selected' : '' }}>Transfer -> Expenses Vault (-)</option>
                     <option value="welfare_payout" {{ request('type') === 'welfare_payout' ? 'selected' : '' }}>Welfare Claim Payouts (-)</option>

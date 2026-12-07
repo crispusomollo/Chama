@@ -348,7 +348,8 @@ class SettingsController extends Controller
             'reporting_currency',
             'financial_year_start',
             'statement_branding_title',
-            'chart_theme_accent'
+            'chart_theme_accent',
+            'registration_fee',
         ])->pluck('value', 'key');
 
         return view('settings.reports_master', compact('configs'));
@@ -363,14 +364,16 @@ class SettingsController extends Controller
             'reporting_currency'       => 'required|string|max:10',
             'financial_year_start'     => 'required|string|max:7',
             'statement_branding_title' => 'required|string|max:255',
-            'chart_theme_accent'       => 'required|string|max:25'
+            'chart_theme_accent'       => 'required|string|max:25',
+            'registration_fee'         => 'required|numeric|min:0',
         ]);
 
         $inputs = $request->only([
             'reporting_currency', 
             'financial_year_start', 
             'statement_branding_title', 
-            'chart_theme_accent'
+            'chart_theme_accent',
+            'registration_fee',
         ]);
 
         DB::transaction(function () use ($inputs) {

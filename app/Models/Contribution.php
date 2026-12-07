@@ -15,15 +15,15 @@ class Contribution extends Model
         'insurance_amount',
         'contribution_date',
         'period',
-	'status',
-	'is_reversed',
+	    'status',
+	    'is_reversed',
         'type',
         'notes',
         'chama_id',
-	'rule_id',
-	'transaction_code',
+	    'rule_id',
+	    'transaction_code',
 
-    ];
+        ];
 
     public function borrower()
     {

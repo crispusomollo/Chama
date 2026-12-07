@@ -9,7 +9,7 @@
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-4 rounded-xl shadow border border-gray-100">
         <div>
             <h2 class="text-xl font-bold text-gray-800">Edit Financial Policy Parameters Set</h2>
-            <p class="text-xs text-gray-500 mt-0.5">Modifying policy configuration details for the version block targeting: <span class="font-mono font-bold text-indigo-600">{{ $rule->effective_from }}</span></p>
+            <p class="text-xs text-gray-500 mt-0.5">Modifying policy configuration details for the version block targeting: <span class="font-mono font-bold text-indigo-600">{{ optional($rule->effective_from)->format('d M Y') }}</span></p>
         </div>
         <a href="{{ route('rules.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-xs">
             ← Cancel Adjustments
@@ -33,34 +33,48 @@
 
     {{-- INTERACTIVE EDIT ENTRY WORKSPACE CARD FORM --}}
     <div class="bg-white rounded-xl shadow border border-gray-100 p-6 max-w-3xl">
-        <form action="{{ route('rules.update', $rule->id) }}" method="POST" class="space-y-5 text-xs font-semibold text-gray-600">
+        <form action="{{ route('rules.update', $rule->id) }}" method="POST"
+            x-data="{
+                gross: {{ (float) old('monthly_contribution', $rule->monthly_contribution) }},
+                shares: {{ (float) old('shares_allocation', $rule->shares_allocation) }},
+                insurance: {{ (float) old('insurance_allocation', $rule->insurance_allocation) }},
+                recalcInsurance() {
+                    this.insurance = Math.max(0, +(Number(this.gross || 0) - Number(this.shares || 0)).toFixed(2));
+            }
+        }"
+        class="space-y-5 text-xs font-semibold text-gray-600">
+
             @csrf
             @method('PUT')
 
-            <!-- SECTION A: TIMELINE & CORE MATRIX -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
-                <div>
-                    <label class="block mb-1.5 text-gray-700">Policy Effective Activation Date *</label>
-                    <input type="date" name="effective_from" value="{{ old('effective_from', optional($rule->effective_from)->format('Y-m-d')) }}"
- required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label class="block mb-1.5 text-gray-700">Gross Monthly Contribution Cap (KES) *</label>
-                    <input type="number" name="monthly_contribution" value="{{ old('monthly_contribution', $rule->monthly_contribution) }}" required min="1" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
-                </div>
-            </div>
+                     <!-- SECTION A: TIMELINE & CORE MATRIX -->
+         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+             <div>
+                 <label class="block mb-1.5 text-gray-700">Policy Effective Activation Date *</label>
+                 <input type="date" name="effective_from" max="{{ date('Y-m-d') }}" value="{{ old('effective_from', optional($rule->effective_from)->format('Y-m-d')) }}" required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+             </div>
+             <div>
+                 <label class="block mb-1.5 text-indigo-700">New Member Registration Fee (KES) *</label>
+                 <input type="number" step="0.01" min="0" name="registration_fee" value="{{ old('registration_fee', $rule->registration_fee ?? 1000) }}" required class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+             </div>
+             <div>
+                 <label class="block mb-1.5 text-gray-700">Gross Monthly Contribution Cap (KES) *</label>
+                 <input type="number" step="0.01" name="monthly_contribution" x-model.number="gross" @input="recalcInsurance()" required min="1" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+             </div>
+         </div>
 
-            <!-- SECTION B: ALLOCATION VALUES BREAKDOWN -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
-                <div>
-                    <label class="block mb-1.5 text-green-700">Shares Token Breakdown Value (KES) *</label>
-                    <input type="number" name="shares_allocation" value="{{ old('shares_allocation', $rule->shares_allocation) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label class="block mb-1.5 text-blue-700">Insurance Pool Allotment Value (KES) *</label>
-                    <input type="number" name="insurance_allocation" value="{{ old('insurance_allocation', $rule->insurance_allocation) }}" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
-                </div>
-            </div>
+         <!-- SECTION B: ALLOCATION VALUES BREAKDOWN -->
+         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-100 pb-4">
+             <div>
+                 <label class="block mb-1.5 text-green-700">Shares Token Breakdown Value (KES) *</label>
+                 <input type="number" step="0.01" name="shares_allocation" x-model.number="shares" @input="recalcInsurance()" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+             </div>
+             <div>
+                 <label class="block mb-1.5 text-blue-700">Insurance Pool Allotment Value (KES) * <span class="text-[10px] text-gray-400 font-normal">(Auto-calculated)</span></label>
+                 <input type="number" step="0.01" name="insurance_allocation" x-model.number="insurance" required min="0" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 bg-blue-50/20 focus:ring-1 focus:ring-blue-500">
+             </div>
+         </div>
+
 
             <!-- SECTION C: REPAYMENTS & INTERESTS CONTROLS -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">

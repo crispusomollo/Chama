@@ -32,6 +32,15 @@
                 <td class="num c-insurance">{{ $currency }} {{ number_format($totalInsurancePool, 2) }}</td>
             </tr>
             <tr>
+                <td>Member Enrolment Registration Fees Collected (All-Time)</td>
+                <td class="num c-shares">{{ $currency }} {{ number_format($totalRegistrationFeesCollected ?? 0, 2) }}</td>
+            </tr>
+            <tr>
+                <td>Late Contribution Penalties Collected ({{ $revenuePeriodLabel ?? date('Y') }})</td>
+                <td class="num c-fines">{{ $currency }} {{ number_format($totalContributionPenaltiesCollected ?? 0, 2) }}</td>
+            </tr>
+
+            <tr>
                 <td>Total Disbursed Loan Principal Capital Base</td>
                 <td class="num" style="color: #4f46e5; font-weight: bold;">{{ $currency }} {{ number_format($totalDisbursedFunds, 2) }}</td>
             </tr>
