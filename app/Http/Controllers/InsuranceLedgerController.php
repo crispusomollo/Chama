@@ -48,7 +48,9 @@ class InsuranceLedgerController extends Controller
         | KPI CARDS
         |--------------------------------------------------------------------------
         */
-        $totalInsurance = InsuranceLedger::sum('credit');
+
+        //$totalInsurance = InsuranceLedger::sum('credit');
+        $totalInsurance = InsuranceLedger::sum('credit') - InsuranceLedger::sum('debit');
 
         $totalTransactions = InsuranceLedger::count();
 

@@ -80,8 +80,18 @@
             <form method="POST" action="{{ route('contributions.store') }}" class="p-5 space-y-4" x-data="{ submitting: false }" @submit="submitting = true">
                 @csrf
 
-                                <!-- HIGH-SCALE AUTOCOMPLETE SEARCH COMPONENT -->
-                <div x-data="{ searchQuery: '', selectedId: '', openDropdown: false }" class="relative">
+                @php
+                    $preselectedBorrower = request('borrower_id')
+                        ? collect($autocompleteBorrowers)->firstWhere('id', (int) request('borrower_id'))
+                        : null;
+                @endphp
+                <!-- HIGH-SCALE AUTOCOMPLETE SEARCH COMPONENT -->
+                <div x-data="{
+                        searchQuery: @js($preselectedBorrower['name'] ?? ''),
+                        selectedId: @js($preselectedBorrower['id'] ?? ''),
+                        openDropdown: false
+                    }" class="relative">
+
                     <label class="block text-xs font-semibold text-gray-600 mb-1">Target Chama Member Profile *</label>
                     <div class="relative">
                         <input 
@@ -117,16 +127,21 @@
                 
 
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Payment Date *</label>
-                        <input type="date" name="contribution_date" value="{{ date('Y-m-d') }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500" required>
+                        <input type="date" name="contribution_date" value="{{ old('contribution_date', date('Y-m-d')) }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500" required>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Target Period *</label>
+                        <input type="month" name="period" value="{{ old('period', request('period', date('Y-m'))) }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500 font-mono" required>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Deposit Size (KES) *</label>
-                        <input name="amount" type="number" required placeholder="e.g. 2600" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                        <input name="amount" type="number" step="0.01" value="{{ old('amount', request('amount')) }}" required placeholder="e.g. 1500" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
                     </div>
                 </div>
+
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>

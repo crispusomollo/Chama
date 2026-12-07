@@ -65,7 +65,9 @@ class ContributionController extends Controller
         | RECONCILED DYNAMIC MONTHLY BALANCES & EXPECTED VALUES
         |--------------------------------------------------------------------------
         */
-        $monthlyContributions = Contribution::where('period', $currentMonth);
+
+        //$monthlyContributions = Contribution::where('period', $currentMonth);
+        $monthlyContributions = Contribution::where('period', $currentMonth)->where('is_reversed', false);
         $monthlyTotal = $monthlyContributions->sum('amount');
         $actualCollections = $monthlyTotal;
 
@@ -119,14 +121,19 @@ class ContributionController extends Controller
             ];
         })->toArray();
 
+        //$topContributors = Contribution::with('borrower')
+        //    ->selectRaw('borrower_id, SUM(amount) as total')
         $topContributors = Contribution::with('borrower')
+            ->where('is_reversed', false)
             ->selectRaw('borrower_id, SUM(amount) as total')
             ->groupBy('borrower_id')
             ->orderByDesc('total')
             ->take(5)
             ->get();
 
-        $monthlyTrend = Contribution::selectRaw("period, SUM(amount) as total")
+        //$monthlyTrend = Contribution::selectRaw("period, SUM(amount) as total")
+        $monthlyTrend = Contribution::where('is_reversed', false)
+            ->selectRaw("period, SUM(amount) as total")
             ->groupBy('period')
             ->orderBy('period')
             ->take(12)
@@ -314,10 +321,12 @@ class ContributionController extends Controller
             'borrower_id'       => 'required|exists:borrowers,id',
             'amount'            => 'required|numeric|min:1',
             'contribution_date' => ['required', 'date', 'before_or_equal:today'],
+            'period'            => ['nullable', 'date_format:Y-m'],
             'type'              => 'required',
             'notes'             => 'nullable|string',
             'transaction_code'  => 'nullable|string|max:100',
-            'clear_historical'  => 'nullable|boolean',
+            //'clear_historical'  => 'nullable|boolean',
+            'clear_historical_arrears' => 'nullable|boolean',
         ]);
 
         $borrower = Borrower::findOrFail($data['borrower_id']);
@@ -329,14 +338,33 @@ class ContributionController extends Controller
                 ->with('error', "Financial Transaction Rejected: Member [{$borrower->firstname} {$borrower->lastname}] has exited or is marked as INACTIVE. Posting capital ledger collections against closed accounts is strictly prohibited.");
         }
 
-        $rule = RuleService::ruleForContributionDate($data['contribution_date']);
+        /*$rule = RuleService::ruleForContributionDate($data['contribution_date']);
+        if (!$rule) {
+            return back()->withErrors([
+                'contribution_date' => 'No contribution rule found for this date.'
+            ]);
+        }*/
+
+        $targetPeriod = !empty($data['period'])
+            ? $data['period']
+            : Carbon::parse($data['contribution_date'])->format('Y-m');
+
+        $rule = RuleService::forPeriod($targetPeriod) ?? RuleService::ruleForContributionDate($data['contribution_date']);
         if (!$rule) {
             return back()->withErrors([
                 'contribution_date' => 'No contribution rule found for this date.'
             ]);
         }
 
-        $data['period'] = Carbon::parse($data['contribution_date'])->format('Y-m');
+        //$data['period'] = Carbon::parse($data['contribution_date'])->format('Y-m');
+        /*$data['period'] = !empty($data['period'])
+            ? $data['period']
+            : Carbon::parse($data['contribution_date'])->format('Y-m');
+
+        $data['status'] = 'paid';
+        $data['chama_id'] = $borrower->chama_id;*/
+
+        $data['period'] = $targetPeriod;
         $data['status'] = 'paid';
         $data['chama_id'] = $borrower->chama_id;
 
@@ -356,7 +384,8 @@ class ContributionController extends Controller
         }
 
         // Extract flag state safely before stripping it out for Contribution::create
-        $clearHistorical = $request->boolean('clear_historical', false);
+        //$clearHistorical = $request->boolean('clear_historical', false);
+        $clearHistorical = $request->boolean('clear_historical_arrears', false);
         
         $isMonthly = ($data['type'] === 'monthly');
 
@@ -377,14 +406,21 @@ class ContributionController extends Controller
         ) {
             // INITIALIZE FRACTION OVERRIDES: Set monthly allocations to 0.00 first
             // to stop your ContributionObserver from duplicate logging gross values
-            if ($isMonthly) {
+
+            /*if ($isMonthly) {
                 $data['shares_amount'] = 0.00;
                 $data['insurance_amount'] = 0.00;
             } else {
                 $totalRule = $rule->monthly_contribution ?? $data['amount'];
                 $data['shares_amount'] = round($data['amount'] * ($rule->shares_allocation / $totalRule), 2);
                 $data['insurance_amount'] = round($data['amount'] * ($rule->insurance_allocation / $totalRule), 2);
-            }
+            }*/
+
+            // Initialize to 0.00 (monthly splits are computed per period by ContributionEngineService;
+           // registration fees remain 0.00 so they don't distort member share/insurance totals)
+            $data['shares_amount'] = 0.00;
+            $data['insurance_amount'] = 0.00;
+
 
             // 1. Create the primary master transaction receipt history entry log
             $contribution = Contribution::create([
@@ -427,6 +463,30 @@ class ContributionController extends Controller
                     'insurance_amount' => $actualInsuranceSum
                 ]);
             }
+
+
+            if ($data['type'] === 'penalty') {
+                // Settle penalty on the targeted period first, then any remaining unpaid penalties chronologically
+                $remainingPenaltyPayment = (float) $data['amount'];
+
+                $schedulesWithFines = \App\Models\ContributionSchedule::where('borrower_id', $borrower->id)
+                    ->where('penalty', '>', 0)
+                    ->orderByRaw('CASE WHEN period = ? THEN 0 ELSE 1 END', [$data['period']])
+                    ->orderBy('period', 'asc')
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($schedulesWithFines as $sched) {
+                    if ($remainingPenaltyPayment <= 0) {
+                        break;
+                    }
+                    $deduct = min((float) $sched->penalty, $remainingPenaltyPayment);
+                    $sched->penalty = round((float) $sched->penalty - $deduct, 2);
+                    $sched->save();
+                    $remainingPenaltyPayment = round($remainingPenaltyPayment - $deduct, 2);
+                }
+            }
+
 
             /* 6. MASTER DOUBLE-ENTRY INTEGRATION: POST TO CENTRAL LOAN RESERVES
             $lastVaultReserveBalance = \DB::table('loan_reserves')->orderBy('id', 'desc')->value('balance') ?? 0;
@@ -580,10 +640,7 @@ class ContributionController extends Controller
         ));
     }
 
-
-
-
-    public function arrearsDashboard()
+    /*public function arrearsDashboard()
     {
         $today = Carbon::today();
 
@@ -615,11 +672,69 @@ class ContributionController extends Controller
             'totalPenalties',
             'partialPayments'
         ));
+    }*/
+
+        public function arrearsDashboard(Request $request)
+    {
+        $today = Carbon::today();
+        $search = $request->input('search');
+
+        $query = ContributionSchedule::with('borrower')
+            ->whereHas('borrower', function ($q) {
+                $q->where(function ($sub) {
+                    $sub->where('borrower_status', '!=', 'inactive')
+                        ->orWhereNull('borrower_status');
+                });
+            })
+            ->where(function ($q) use ($today) {
+                $q->where('status', 'overdue')
+                  ->orWhere(function ($sub) use ($today) {
+                      $sub->where('due_date', '<', $today)
+                          ->where('status', '!=', 'paid');
+                  });
+            });
+
+        if ($search) {
+            $query->whereHas('borrower', function ($q) use ($search) {
+                $q->where('firstname', 'like', "%{$search}%")
+                  ->orWhere('lastname', 'like', "%{$search}%")
+                  ->orWhere('contact_no', 'like', "%{$search}%");
+            });
+        }
+
+        $arrears = $query->orderBy('period', 'asc')
+            ->orderBy('borrower_id', 'asc')
+            ->get();
+
+        $totalOverdueMembers = $arrears
+            ->pluck('borrower_id')
+            ->unique()
+            ->count();
+
+        $totalOverdueMonths = $arrears->count();
+
+        $totalArrears = $arrears->sum('balance');
+
+        $totalPenalties = $arrears->sum('penalty');
+
+        $partialPayments = $arrears
+            ->where('status', 'partial')
+            ->count();
+
+        return view('contributions.arrears', compact(
+            'arrears',
+            'totalOverdueMembers',
+            'totalOverdueMonths',
+            'totalArrears',
+            'totalPenalties',
+            'partialPayments',
+            'search'
+        ));
     }
 
 
     public function ledger(Request $request)
-{
+    {
     $query = Contribution::with('borrower');
 
     /*
@@ -1000,7 +1115,7 @@ class ContributionController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function destroy(Contribution $contribution)
+    /*public function destroy(Contribution $contribution)
     {
         $contribution->delete();
 
@@ -1008,10 +1123,18 @@ class ContributionController extends Controller
             'success',
             'Contribution deleted successfully'
         );
+    }*/
+
+    public function destroy(Contribution $contribution)
+    {
+        return back()->with(
+            'error',
+            'Direct deletion is disabled for audit compliance. Please use the Reverse Voucher action instead.'
+        );
     }
 
 
-    /**
+/**
  * REFACTORED: Stream a genuine, fast .PDF binary download of the compliance schedules.
  */
 public function downloadSchedulesPdf(Request $request)
@@ -1699,7 +1822,7 @@ public function exportYearlySummaryPdf(Request $request)
      * Execute an institutional-grade financial reversal adjustment voucher.
      * 🚀 IMMUTABLE REVERSAL ENGINE: Cancels out mistakes by posting balanced negative ledger entries.
      */
-    public function reverseContribution(Request $request, $id)
+    /*public function reverseContribution(Request $request, $id)
     {
         $request->validate([
             'reversal_reason' => 'required|string|min:5|max:255'
@@ -1748,6 +1871,113 @@ public function exportYearlySummaryPdf(Request $request)
 
         return redirect()->route('contributions.index')
             ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
+    }*/
+
+    public function reverseContribution(Request $request, $id)
+    {
+        $request->validate([
+            'reversal_reason' => 'required|string|min:5|max:255'
+        ]);
+
+        $contribution = Contribution::with(['borrower', 'allocations.schedule'])->findOrFail($id);
+
+        if ($contribution->is_reversed) {
+            return back()->with('error', '⚠️ Operation Aborted: This receipt has already been fully reversed.');
+        }
+
+        DB::transaction(function () use ($contribution, $request) {
+            // 1. Mark master receipt as reversed
+            $contribution->update([
+                'is_reversed' => true,
+                'status'      => 'reversed',
+                'notes'       => "[REVERSED] Reason: " . $request->reversal_reason . ($contribution->notes ? " | " . $contribution->notes : '')
+            ]);
+
+            // 2. Post Debit Reversal in ShareLedger
+            if ((float) $contribution->shares_amount > 0) {
+                $lastShare = ShareLedger::where('borrower_id', $contribution->borrower_id)
+                    ->orderBy('id', 'desc')
+                    ->lockForUpdate()
+                    ->first();
+                $lastShareBalance = $lastShare ? (float) $lastShare->balance : 0;
+
+                ShareLedger::create([
+                    'borrower_id'      => $contribution->borrower_id,
+                    'contribution_id'  => $contribution->id,
+                    'transaction_type' => 'reversal',
+                    'description'      => "REVERSAL: Receipt #{$contribution->receipt_no} ({$request->reversal_reason})",
+                    'credit'           => 0,
+                    'debit'            => $contribution->shares_amount,
+                    'balance'          => round($lastShareBalance - (float) $contribution->shares_amount, 2),
+                    'transaction_date' => now()->toDateString(),
+                ]);
+            }
+
+            // 3. Post Debit Reversal in InsuranceLedger
+            if ((float) $contribution->insurance_amount > 0) {
+                $lastIns = InsuranceLedger::where('borrower_id', $contribution->borrower_id)
+                    ->orderBy('id', 'desc')
+                    ->lockForUpdate()
+                    ->first();
+                $lastInsBalance = $lastIns ? (float) $lastIns->balance : 0;
+
+                InsuranceLedger::create([
+                    'borrower_id'      => $contribution->borrower_id,
+                    'contribution_id'  => $contribution->id,
+                    'transaction_type' => 'reversal',
+                    'description'      => "REVERSAL: Receipt #{$contribution->receipt_no} ({$request->reversal_reason})",
+                    'credit'           => 0,
+                    'debit'            => $contribution->insurance_amount,
+                    'balance'          => round($lastInsBalance - (float) $contribution->insurance_amount, 2),
+                    'transaction_date' => now()->toDateString(),
+                ]);
+            }
+
+            // 4. Post Debit Reversal in Central Vault Ledger
+            $lastVaultBalance = (float) (DB::table('central_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0);
+            $memberName = $contribution->borrower ? $contribution->borrower->full_name : 'Member';
+
+            DB::table('central_vault_ledgers')->insert([
+                'chama_id'         => $contribution->chama_id,
+                'type'             => 'contribution_reversal',
+                'transaction_code' => 'REV-' . ($contribution->receipt_no ?? $contribution->id),
+                'description'      => "REVERSAL OUTFLOW: Voided contribution Receipt #{$contribution->receipt_no} for [{$memberName}]. Reason: {$request->reversal_reason}",
+                'debit'            => $contribution->amount,
+                'credit'           => 0,
+                'balance'          => round($lastVaultBalance - (float) $contribution->amount, 2),
+                'user_id'          => auth()->id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
+            // 5. Roll back affected ContributionSchedules using ContributionAllocations (or fallback to primary period)
+            if ($contribution->allocations->isNotEmpty()) {
+                foreach ($contribution->allocations as $allocation) {
+                    $schedule = $allocation->schedule;
+                    if ($schedule) {
+                        $schedule->paid_amount = max(0, round((float) $schedule->paid_amount - (float) $allocation->amount, 2));
+                        $schedule->balance = round((float) $schedule->expected_amount - (float) $schedule->paid_amount, 2);
+                        $schedule->status = ($schedule->paid_amount <= 0) ? 'pending' : 'partial';
+                        $schedule->save();
+                    }
+                }
+            } else {
+                $schedule = ContributionSchedule::where('borrower_id', $contribution->borrower_id)
+                    ->where('period', $contribution->period)
+                    ->first();
+
+                if ($schedule) {
+                    $schedule->paid_amount = max(0, round((float) $schedule->paid_amount - (float) $contribution->amount, 2));
+                    $schedule->balance = round((float) $schedule->expected_amount - (float) $schedule->paid_amount, 2);
+                    $schedule->status = ($schedule->paid_amount <= 0) ? 'pending' : 'partial';
+                    $schedule->save();
+                }
+            }
+        });
+
+        return redirect()->route('contributions.index')
+            ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
     }
+
 
 }

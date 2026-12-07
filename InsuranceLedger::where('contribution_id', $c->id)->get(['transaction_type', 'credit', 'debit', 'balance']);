@@ -1,0 +1,22 @@
+[90m= [39m[34;4mIlluminate\Database\Eloquent\Collection[39;24m {#9007
+    [34mall[39m: [
+      [34;4mApp\Models\ShareLedger[39;24m {#9010
+        [34mtransaction_type[39m: [32m"[39m[32mcontribution[39m[32m"[39m,
+        [34mcredit[39m: [35m1200[39m,
+        [34mdebit[39m: [35m0[39m,
+        [34mbalance[39m: [35m27600[39m,
+      },
+      [34;4mApp\Models\ShareLedger[39;24m {#9011
+        [34mtransaction_type[39m: [32m"[39m[32mcontribution[39m[32m"[39m,
+        [34mcredit[39m: [35m1200[39m,
+        [34mdebit[39m: [35m0[39m,
+        [34mbalance[39m: [35m28800[39m,
+      },
+      [34;4mApp\Models\ShareLedger[39;24m {#9008
+        [34mtransaction_type[39m: [32m"[39m[32mreversal[39m[32m"[39m,
+        [34mcredit[39m: [35m0[39m,
+        [34mdebit[39m: [35m2400[39m,
+        [34mbalance[39m: [35m26400[39m,
+      },
+    ],
+  }

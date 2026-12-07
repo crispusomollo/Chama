@@ -182,8 +182,13 @@ class LedgerController extends Controller
             'totalInvestmentOutlays', 'totalInvestmentReturns'
         ));*/
 
-                // 1. GROSS SYSTEM INFLOWS POOL (Member Contributions + External Board Injections + Loan Repayments)
-        $totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
+        // 1. GROSS SYSTEM INFLOWS POOL (Member Contributions + External Board Injections + Loan Repayments)
+        //$totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
+        $totalContributionsInVault = round(
+            DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit')
+            - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
+            2
+        );
         $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
         $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
         $grossInflowsPool = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
@@ -232,7 +237,12 @@ class LedgerController extends Controller
     
     public function exportReconciliationPdf()
     {
-        $totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
+        //$totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
+        $totalContributionsInVault = round(
+            DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit')
+            - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
+            2
+        );
         $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
         $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
         $grossInflowsPool          = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);

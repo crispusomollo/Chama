@@ -43,15 +43,17 @@
         </div>
     </div>
 
-    {{-- 4-COLUMN FINANCIAL ARREARS KPI MATRIX GRID --}}
+        {{-- 4-COLUMN FINANCIAL ARREARS KPI MATRIX GRID --}}
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
             <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Overdue Accounts Count</p>
-            <h2 class="text-xl font-black text-red-600 mt-1">{{ $totalOverdueMembers }} Accounts</h2>
+            <h2 class="text-xl font-black text-red-600 mt-1">{{ $totalOverdueMembers }} Members</h2>
+            <p class="text-[11px] font-semibold text-gray-400 mt-0.5">{{ $totalOverdueMonths ?? $arrears->count() }} Overdue Months</p>
         </div>
         <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
             <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total Trapped Arrears</p>
             <h2 class="text-base font-black text-orange-600 mt-1">{{ $currencyBase }} {{ number_format($totalArrears, 2) }}</h2>
+            <p class="text-[11px] font-semibold text-gray-400 mt-0.5">Combined Due: {{ $currencyBase }} {{ number_format($totalArrears + $totalPenalties, 2) }}</p>
         </div>
         <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
             <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Accumulated Unpaid Fines</p>
@@ -68,28 +70,51 @@
         <div class="bg-white p-4 rounded-xl shadow border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <h3 class="font-bold text-gray-700 text-sm">Overdue Contribution Schedules Timeline</h3>
             <form method="GET" action="{{ route('contributions.arrears') }}" class="flex gap-2">
-                <input name="search" value="{{ request('search') }}" placeholder="Search member name..." class="border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-medium focus:ring-1 focus:ring-blue-500 w-56 font-sans">
+                <input name="search" value="{{ request('search') }}" placeholder="Search member name or phone..." class="border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-medium focus:ring-1 focus:ring-blue-500 w-56 font-sans">
                 <button class="bg-gray-800 text-white text-xs font-bold px-4 py-1.5 rounded-lg hover:bg-black transition">Search</button>
+                @if(request('search'))
+                    <a href="{{ route('contributions.arrears') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold px-3 py-1.5 rounded-lg transition">Clear</a>
+                @endif
             </form>
         </div>
 
-        <x-chama-table :headers="['Chama Member Profile Details', 'Expected Requirement', 'Total Paid Component', 'Remaining Arrears Balance', 'Active Penalty Fine', 'Due Milestone Date', 'Status State']">
+        <x-chama-table :headers="['Chama Member Profile Details', 'Billing Period', 'Expected', 'Paid', 'Arrears Balance', 'Penalty Fine', 'Total Payable', 'Due Date', 'Status', 'Action']">
             @forelse($arrears as $item)
+                @php
+                    $totalRowPayable = (float) $item->balance + (float) $item->penalty;
+                @endphp
                 <tr class="hover:bg-gray-50/50 transition">
-                    <td class="p-3.5 font-bold text-gray-900 text-xs">👤 {{ $item->borrower->full_name }}</td>
+                    <td class="p-3.5 font-bold text-gray-900 text-xs">
+                        👤 {{ $item->borrower->full_name }}
+                        @if($item->borrower->contact_no)
+                            <span class="block text-[10px] font-normal text-gray-400 font-mono mt-0.5">{{ $item->borrower->contact_no }}</span>
+                        @endif
+                    </td>
+                    <td class="p-3.5">
+                        <span class="bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded font-mono text-[11px] font-bold">
+                            {{ \Carbon\Carbon::parse($item->period . '-01')->format('M Y') }} ({{ $item->period }})
+                        </span>
+                    </td>
                     <td class="p-3.5 text-xs font-semibold text-gray-600">{{ $currencyBase }} {{ number_format($item->expected_amount, 2) }}</td>
                     <td class="p-3.5 text-xs font-bold text-green-600">{{ $currencyBase }} {{ number_format($item->paid_amount, 2) }}</td>
                     <td class="p-3.5 text-xs font-black text-red-600">{{ $currencyBase }} {{ number_format($item->balance, 2) }}</td>
                     <td class="p-3.5 text-xs font-black text-amber-600">{{ $currencyBase }} {{ number_format($item->penalty, 2) }}</td>
+                    <td class="p-3.5 text-xs font-black text-gray-900">{{ $currencyBase }} {{ number_format($totalRowPayable, 2) }}</td>
                     <td class="p-3.5 text-xs text-gray-400 font-mono font-bold">{{ \Carbon\Carbon::parse($item->due_date)->format('d M Y') }}</td>
                     <td class="p-3.5">
-                        <span class="bg-red-50 text-red-700 border border-red-200 px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider animate-pulse">
-                            OVERDUE
+                        <span class="bg-red-50 text-red-700 border border-red-200 px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider">
+                            {{ strtoupper($item->status) }}
                         </span>
+                    </td>
+                    <td class="p-3.5">
+                        <a href="{{ route('contributions.index', ['borrower_id' => $item->borrower_id, 'period' => $item->period]) }}"
+                           class="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] px-2.5 py-1 rounded-lg shadow-xs transition">
+                            Collect →
+                        </a>
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7" class="p-8 text-center text-gray-400 italic font-medium">Awesome! No overdue contribution arrears found inside this registry block. 🎉</td></tr>
+                <tr><td colspan="10" class="p-8 text-center text-gray-400 italic font-medium">Awesome! No overdue contribution arrears found inside this registry block. 🎉</td></tr>
             @endforelse
         </x-chama-table>
     </div>
