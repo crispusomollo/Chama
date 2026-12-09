@@ -53,6 +53,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/borrowers/credit-rankings', [BorrowerController::class, 'rankings'])->name('borrowers.rankings');
     Route::get('/borrowers/export/pdf', [BorrowerController::class, 'downloadMembersPdf'])->name('borrowers.export.pdf');
 
+    Route::get('/borrowers/import/template', [BorrowerController::class, 'downloadImportTemplate'])->name('borrowers.import.template');
+    Route::post('/borrowers/import', [BorrowerController::class, 'importCsv'])->name('borrowers.import');
+
     Route::get('/borrowers/{id}/exit-preview', [App\Http\Controllers\MemberExitController::class, 'preview'])->name('borrowers.exit.preview');
     Route::post('/borrowers/{id}/exit-confirm', [App\Http\Controllers\MemberExitController::class, 'processExit'])->name('borrowers.exit.confirm');
     Route::get('/borrowers/{id}/exit-pdf', [\App\Http\Controllers\MemberExitController::class, 'downloadCertificatePdf'])->name('borrowers.exit.pdf');

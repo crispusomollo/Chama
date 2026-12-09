@@ -138,6 +138,178 @@ class BorrowerController extends Controller
         ->route('borrowers.index')
         ->with('success', '✨ New member onboarded and auto-activated successfully.');
     }
+
+
+        /**
+     * Download a pre-formatted CSV template for Bulk Member Onboarding.
+     */
+    public function downloadImportTemplate()
+    {
+        $headers = [
+            'Content-Type'        => 'text/csv',
+            'Content-Disposition' => 'attachment; filename="Chama_Members_Import_Template.csv"',
+        ];
+
+        $columns = [
+            'firstname',
+            'middlename',
+            'lastname',
+            'contact_no',
+            'email',
+            'tax_id',
+            'registration_date',
+            'address',
+            'borrower_status',
+        ];
+
+        $sampleRows = [
+            ['Jane', 'Wanjiku', 'Kamau', '0712345678', 'jane.kamau@example.com', '28491023', '2023-03-15', 'Kisumu Central', 'active'],
+            ['Peter', '', 'Ochieng', '0723456789', 'peter.ochieng@example.com', '30192847', '2024-01-10', 'Milimani, Kisumu', 'active'],
+        ];
+
+        return response()->stream(function () use ($columns, $sampleRows) {
+            $handle = fopen('php://output', 'w');
+            fputs($handle, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM for Excel
+            fputcsv($handle, $columns);
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, 200, $headers);
+    }
+
+    /**
+     * Process Bulk CSV Member Import with row-level validation & deduplication.
+     */
+    public function importCsv(Request $request)
+    {
+        $request->validate([
+            'csv_file' => 'required|file|mimes:csv,txt|max:5120',
+        ]);
+
+        $chamaId = session('active_chama_id') ?? auth()->user()?->chama_id ?? 1;
+        $path = $request->file('csv_file')->getRealPath();
+        $handle = fopen($path, 'r');
+
+        // Read header row and strip UTF-8 BOM if present
+        $rawHeader = fgetcsv($handle);
+        if (!$rawHeader) {
+            fclose($handle);
+            return back()->with('error', 'The uploaded CSV file appears to be empty.');
+        }
+
+        $header = array_map(function ($col) {
+            $col = preg_replace('/^\xEF\xBB\xBF/', '', $col);
+            return strtolower(trim($col));
+        }, $rawHeader);
+
+        $requiredCols = ['firstname', 'lastname', 'contact_no'];
+        foreach ($requiredCols as $req) {
+            if (!in_array($req, $header, true)) {
+                fclose($handle);
+                return back()->with('error', "Missing required column '{$req}' in CSV header. Please use the provided sample template.");
+            }
+        }
+
+        $importedCount = 0;
+        $skippedCount  = 0;
+        $rowErrors     = [];
+        $lineNumber    = 1;
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $lineNumber++;
+
+            // Skip completely blank lines
+            if (count(array_filter($row, fn($v) => trim((string) $v) !== '')) === 0) {
+                continue;
+            }
+
+            $record = [];
+            foreach ($header as $idx => $colName) {
+                $record[$colName] = isset($row[$idx]) ? trim($row[$idx]) : null;
+            }
+
+            $firstname = $record['firstname'] ?? '';
+            $lastname  = $record['lastname'] ?? '';
+            $rawPhone  = $record['contact_no'] ?? '';
+            $taxId     = !empty($record['tax_id']) ? $record['tax_id'] : null;
+            $email     = !empty($record['email']) ? $record['email'] : null;
+
+            if ($firstname === '' || $lastname === '' || $rawPhone === '') {
+                $rowErrors[] = "Row {$lineNumber}: Missing firstname, lastname, or contact_no.";
+                continue;
+            }
+
+            // Normalize Kenyan phone format (e.g. 712345678 -> 0712345678, +254712345678 -> 0712345678)
+            $digits = preg_replace('/\D+/', '', $rawPhone);
+            if (strlen($digits) === 9 && str_starts_with($digits, '7')) {
+                $phone = '0' . $digits;
+            } elseif (strlen($digits) === 12 && str_starts_with($digits, '254')) {
+                $phone = '0' . substr($digits, 3);
+            } else {
+                $phone = $rawPhone;
+            }
+
+            // Deduplication check by National ID or Phone within the same chama
+            $exists = Borrower::where('chama_id', $chamaId)
+                ->where(function ($q) use ($phone, $taxId) {
+                    $q->where('contact_no', $phone);
+                    if ($taxId) {
+                        $q->orWhere('tax_id', $taxId);
+                    }
+                })
+                ->exists();
+
+            if ($exists) {
+                $skippedCount++;
+                $rowErrors[] = "Row {$lineNumber} ({$firstname} {$lastname}): Skipped — phone ({$phone}) or National ID ({$taxId}) already registered.";
+                continue;
+            }
+
+            // Parse registration date safely (supports YYYY-MM-DD, DD/MM/YYYY, etc.)
+            $regDate = now()->toDateString();
+            if (!empty($record['registration_date'])) {
+                try {
+                    $normalizedDate = str_replace('/', '-', $record['registration_date']);
+                    $regDate = \Carbon\Carbon::parse($normalizedDate)->toDateString();
+                } catch (\Throwable $e) {
+                    $rowErrors[] = "Row {$lineNumber} ({$firstname} {$lastname}): Invalid registration_date '{$record['registration_date']}'.";
+                    continue;
+                }
+            }
+
+            $status = in_array(strtolower($record['borrower_status'] ?? 'active'), ['active', 'inactive'], true)
+                ? strtolower($record['borrower_status'])
+                : 'active';
+
+            Borrower::create([
+                'chama_id'          => $chamaId,
+                'firstname'         => $firstname,
+                'middlename'        => $record['middlename'] ?: null,
+                'lastname'          => $lastname,
+                'contact_no'        => $phone,
+                'email'             => $email,
+                'tax_id'            => $taxId,
+                'registration_date' => $regDate,
+                'address'           => $record['address'] ?: null,
+                'borrower_status'   => $status,
+            ]);
+
+            $importedCount++;
+        }
+
+        fclose($handle);
+
+        $flash = redirect()->route('borrowers.index')
+            ->with('success', "Bulk Member Import complete: {$importedCount} onboarded, {$skippedCount} duplicates skipped.");
+
+        if (!empty($rowErrors)) {
+            $flash->with('import_errors', $rowErrors);
+        }
+
+        return $flash;
+    }
+
     
     public function edit(Borrower $borrower)
     {
@@ -145,7 +317,7 @@ class BorrowerController extends Controller
     }
 
 
-        public function update(Request $request, Borrower $borrower)
+    public function update(Request $request, Borrower $borrower)
     {
         $request->validate([
             'firstname'         => 'required|string|max:255',
