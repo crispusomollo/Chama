@@ -106,6 +106,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/contributions/export/arrears-excel', [ContributionController::class, 'exportArrearsExcel'])->name('contributions.arrears.excel');
     Route::get('/contributions/export/arrears-pdf', [ContributionController::class, 'exportArrearsPdf'])->name('contributions.arrears.pdf');
     
+    Route::get('/contributions/import/template', [ContributionController::class, 'downloadImportTemplate'])->name('contributions.import.template');
+    Route::post('/contributions/import', [ContributionController::class, 'importCsv'])->name('contributions.import');
+
     // 🚀 FIXED: Enforce middleware layers globally across the baseline Resource generator block
     Route::resource('contributions', ContributionController::class)->middleware(['role:admin|treasurer', 'block.inactive.member']);
 

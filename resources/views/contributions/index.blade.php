@@ -66,6 +66,17 @@
 
     </div>
 
+    @if(session('import_errors'))
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 space-y-1.5">
+            <div class="font-bold flex items-center gap-1.5">⚠️ Contribution Import Row Notes ({{ count(session('import_errors')) }} items):</div>
+            <ul class="list-disc list-inside space-y-0.5 text-[11px] max-h-40 overflow-y-auto font-mono">
+                @foreach(session('import_errors') as $err)
+                    <li>{{ $err }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
 
     <!-- MAIN ACTIVE ACTIONS AND LOGS WORKSPACE GRID -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
@@ -77,7 +88,12 @@
                 <p class="text-[11px] text-gray-500 mt-0.5">Post monthly deposits or allocate back-payment funds to ledger timelines.</p>
             </div>
 
-            <form method="POST" action="{{ route('contributions.store') }}" class="p-5 space-y-4" x-data="{ submitting: false }" @submit="submitting = true">
+            
+
+            <form method="POST" action="{{ route('contributions.store') }}" class="p-5 space-y-4"
+                x-data="{ submitting: false, contribType: '{{ old('type', request('type', 'monthly')) }}' }"
+                @submit="submitting = true">
+
                 @csrf
 
                 @php
@@ -127,26 +143,34 @@
                 
 
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-600 mb-1">Payment Date *</label>
-                        <input type="date" name="contribution_date" value="{{ old('contribution_date', date('Y-m-d')) }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500" required>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-600 mb-1">Target Period *</label>
-                        <input type="month" name="period" value="{{ old('period', request('period', date('Y-m'))) }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500 font-mono" required>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-600 mb-1">Deposit Size (KES) *</label>
-                        <input name="amount" type="number" step="0.01" value="{{ old('amount', request('amount')) }}" required placeholder="e.g. 1500" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
-                    </div>
-                </div>
+                              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                      <label class="block text-xs font-semibold text-gray-600 mb-1">Payment Date *</label>
+                      <input type="date" name="contribution_date" value="{{ old('contribution_date', date('Y-m-d')) }}" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500" required>
+                  </div>
+                  <div>
+                      <label class="block text-xs font-semibold text-gray-600 mb-1">Deposit Size (KES) *</label>
+                      <input name="amount" type="number" step="0.01" value="{{ old('amount', request('amount')) }}" required placeholder="e.g. 1500" class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                  </div>
+              </div>
+
+              @if(request('period'))
+                  <div x-data="{ customPeriod: '{{ request('period') }}' }" x-show="customPeriod !== '' && contribType === 'monthly'"
+                       class="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div class="flex items-center gap-2">
+                          <span class="font-bold text-indigo-800">🎯 Targeted Arrears Period:</span>
+                          <input type="month" name="period" :disabled="customPeriod === '' || contribType !== 'monthly'" x-model="customPeriod" class="border border-indigo-300 rounded px-2 py-0.5 text-xs font-mono font-bold bg-white text-indigo-900">
+                      </div>
+                      <button type="button" @click="customPeriod = ''" class="text-indigo-500 hover:text-indigo-800 font-bold text-sm leading-none" title="Clear targeted period">&times;</button>
+                  </div>
+              @endif
+
 
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                         <label class="block text-xs font-semibold text-gray-600 mb-1">Contribution Type *</label>
-                        <select name="type" required class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
+                        <select name="type" x-model="contribType" required class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:ring-blue-500">
                             <option value="monthly">Monthly Contribution</option>
                             <option value="registration">New Member Registration</option>
                             <option value="welfare">Special Welfare / Harambee Fund</option>
@@ -170,7 +194,7 @@
                 </div>
 
 
-                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200">
+                <div x-show="contribType === 'monthly'" x-transition class="bg-gray-50 p-3 rounded-lg border border-gray-200">
                     <label class="flex items-start gap-2.5 cursor-pointer">
                         <input type="checkbox" name="clear_historical_arrears" value="1" class="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
                         <div class="text-xs">
@@ -180,15 +204,80 @@
                     </label>
                 </div>
 
+
                 <div class="border-t pt-4 flex justify-end">
                     <button type="submit" :disabled="submitting" class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-6 py-2.5 rounded-xl transition shadow-3xs">
                         <span x-text="submitting ? 'Recording Deposit...' : '🚀 Record Deposit Receipt'"></span>
                     </button>
                 </div>
             </form>
+
+                        <!-- 📥 BULK CSV HISTORICAL CONTRIBUTIONS IMPORT CARD -->
+            <div class="bg-white rounded-xl shadow border border-gray-100 overflow-visible" x-data="{ showContribGuide: false }">
+                <div class="p-4 bg-slate-900 text-white rounded-t-xl flex items-center justify-between gap-2">
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <h3 class="font-bold text-xs uppercase tracking-wider">Bulk CSV Contributions Import</h3>
+                            <!-- Interactive CSV Column Guide Tooltip -->
+                            <div class="relative inline-block" @mouseenter="showContribGuide = true" @mouseleave="showContribGuide = false">
+                                <button type="button" @click="showContribGuide = !showContribGuide"
+                                        aria-label="Contributions CSV Guide"
+                                        class="w-4 h-4 rounded-full bg-blue-500/30 hover:bg-blue-500 text-blue-200 hover:text-white border border-blue-400/40 text-[10px] font-black flex items-center justify-center transition">
+                                    ?
+                                </button>
+
+                                <div x-show="showContribGuide" x-cloak x-transition
+                                     class="absolute left-0 top-6 z-50 w-72 sm:w-80 bg-slate-800 text-white border border-slate-700 rounded-xl shadow-xl p-3.5 text-[11px] leading-relaxed space-y-2">
+                                    <div class="flex items-center justify-between border-b border-slate-700 pb-1.5">
+                                        <span class="font-bold text-blue-300 uppercase tracking-wider text-[10px]">Contributions CSV Column Guide</span>
+                                        <button type="button" @click="showContribGuide = false" class="text-slate-400 hover:text-white font-bold">&times;</button>
+                                    </div>
+                                    <div>
+                                        <span class="text-emerald-400 font-bold block text-[10px] uppercase">Required Headers:</span>
+                                        <p class="font-mono text-[10px] text-slate-200 mt-0.5">phone_number (e.g. 0712345678), contribution_date (YYYY-MM-DD), amount</p>
+                                    </div>
+
+                                    <div>
+                                        <span class="text-amber-300 font-bold block text-[10px] uppercase">Optional Headers:</span>
+                                        <p class="font-mono text-[10px] text-slate-300 mt-0.5">period (YYYY-MM), type (monthly / registration / welfare / penalty), transaction_code, notes</p>
+                                    </div>
+                                    <div class="bg-slate-900/80 p-2 rounded-lg text-[10px] text-slate-300 border border-slate-700/60">
+                                        💡 <strong>Historical Policy Aware:</strong> Each row uses the policy rate active for its <code class="text-blue-300">period</code>, and duplicate <code class="text-blue-300">transaction_code</code> entries are skipped automatically.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="text-[10px] text-slate-300 mt-0.5">Upload historical Excel/CSV deposits in chronological order.</p>
+                    </div>
+                    <a href="{{ route('contributions.import.template') }}"
+                       class="bg-white/10 hover:bg-white/20 text-white font-bold text-[10px] px-2.5 py-1.5 rounded-lg border border-white/20 transition whitespace-nowrap">
+                        📄 Sample CSV
+                    </a>
+                </div>
+
+                <form method="POST" action="{{ route('contributions.import') }}" enctype="multipart/form-data" class="p-5 space-y-3" x-data="{ uploading: false }" @submit="uploading = true">
+                    @csrf
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Select CSV File (.csv) *</label>
+                        <input type="file" name="csv_file" accept=".csv,text/csv" required
+                               class="w-full border border-gray-300 rounded-lg p-2 text-xs bg-gray-50 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                        <p class="text-[10px] text-gray-400 mt-1">Sort rows oldest-to-newest before saving as <strong>CSV (Comma delimited)</strong>.</p>
+                    </div>
+
+                    <div class="flex justify-end pt-1">
+                        <button type="submit" :disabled="uploading"
+                                class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow transition">
+                            <span x-text="uploading ? 'Importing Contributions...' : '📤 Upload & Post Historical CSV'"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
         </div>
 
-                <!-- 🗂️ RIGHT COLUMN: HISTORICAL CONTRIBUTIONS LEDGER LIST -->
+        
+
+        <!-- 🗂️ RIGHT COLUMN: HISTORICAL CONTRIBUTIONS LEDGER LIST -->
         <div class="lg:col-span-2 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
             <div class="p-4 bg-gray-50/80 border-b flex justify-between items-center">
                 <div>

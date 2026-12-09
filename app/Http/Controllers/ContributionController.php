@@ -2625,5 +2625,306 @@ public function exportYearlySummaryPdf(Request $request)
             ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
     }
 
+        /**
+     * Download a pre-formatted CSV template for Bulk Historical Contributions Import.
+     */
+    public function downloadImportTemplate()
+    {
+        $headers = [
+            'Content-Type'        => 'text/csv',
+            'Content-Disposition' => 'attachment; filename="Chama_Contributions_Import_Template.csv"',
+        ];
+
+        $columns = [
+            'phone_number',
+            'contribution_date',
+            'period',
+            'amount',
+            'type',
+            'transaction_code',
+            'notes',
+        ];
+
+        $sampleRows = [
+            ['0712345678', '2023-03-28', '2023-03', '1000', 'registration', 'REG20230328A', 'Historical enrolment fee'],
+            ['0712345678', '2023-03-30', '2023-03', '1300', 'monthly', 'MPESA202303B', 'March 2023 monthly contribution'],
+            ['0723456789', '2024-01-25', '2024-01', '1300', 'monthly', 'MPESA202401C', 'January 2024 monthly contribution'],
+        ];
+
+        return response()->stream(function () use ($columns, $sampleRows) {
+            $handle = fopen('php://output', 'w');
+            fputs($handle, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM for Excel
+            fputcsv($handle, $columns);
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        }, 200, $headers);
+    }
+
+    /**
+     * Process Bulk CSV Historical Contributions Import using phone_number as identifier.
+     * Routes every row through RuleService::forPeriod() & ContributionEngineService
+     * so historical policy splits, schedules, and ledgers stay 100% balanced.
+     */
+    public function importCsv(
+        Request $request,
+        ContributionEngineService $engine,
+        SettingService $settings
+    ) {
+        $request->validate([
+            'csv_file' => 'required|file|mimes:csv,txt|max:5120',
+        ]);
+
+        $chamaId = session('active_chama_id') ?? auth()->user()?->chama_id ?? 1;
+        $path = $request->file('csv_file')->getRealPath();
+        $handle = fopen($path, 'r');
+
+        $rawHeader = fgetcsv($handle);
+        if (!$rawHeader) {
+            fclose($handle);
+            return back()->with('error', 'The uploaded CSV file appears to be empty.');
+        }
+
+        $header = array_map(function ($col) {
+            $col = preg_replace('/^\xEF\xBB\xBF/', '', $col);
+            return strtolower(trim($col));
+        }, $rawHeader);
+
+        $requiredCols = ['phone_number', 'contribution_date', 'amount'];
+        foreach ($requiredCols as $req) {
+            if (!in_array($req, $header, true)) {
+                fclose($handle);
+                return back()->with('error', "Missing required column '{$req}' in CSV header. Please use the provided Sample CSV.");
+            }
+        }
+
+        $importedCount = 0;
+        $skippedCount  = 0;
+        $rowErrors     = [];
+        $lineNumber    = 1;
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $lineNumber++;
+
+            if (count(array_filter($row, fn($v) => trim((string) $v) !== '')) === 0) {
+                continue;
+            }
+
+            $record = [];
+            foreach ($header as $idx => $colName) {
+                $record[$colName] = isset($row[$idx]) ? trim($row[$idx]) : null;
+            }
+
+            $rawPhone  = $record['phone_number'] ?? '';
+            $rawDate   = $record['contribution_date'] ?? '';
+            $rawAmount = str_replace([',', 'KES', 'kes', ' '], '', $record['amount'] ?? '');
+            $amount    = is_numeric($rawAmount) ? round((float) $rawAmount, 2) : 0;
+
+            if ($rawPhone === '' || $rawDate === '' || $amount <= 0) {
+                $rowErrors[] = "Row {$lineNumber}: Missing phone_number, contribution_date, or valid positive amount.";
+                continue;
+            }
+
+            // Normalize Kenyan phone format (712345678 or +254712345678 -> 0712345678)
+            $digits = preg_replace('/\D+/', '', $rawPhone);
+            $normalizedPhone = $rawPhone;
+            if (strlen($digits) === 9 && str_starts_with($digits, '7')) {
+                $normalizedPhone = '0' . $digits;
+            } elseif (strlen($digits) === 12 && str_starts_with($digits, '254')) {
+                $normalizedPhone = '0' . substr($digits, 3);
+            }
+
+            // Match member strictly by phone number (contact_no) within active chama
+            $borrower = Borrower::where('chama_id', $chamaId)
+                ->where(function ($q) use ($rawPhone, $normalizedPhone) {
+                    $q->where('contact_no', $normalizedPhone)
+                      ->orWhere('contact_no', $rawPhone);
+                })
+                ->first();
+
+            if (!$borrower) {
+                $rowErrors[] = "Row {$lineNumber}: No member found with phone number '{$rawPhone}'. Import the member first.";
+                continue;
+            }
+
+            // Parse contribution_date safely
+            try {
+                $parsedDate = Carbon::parse(str_replace('/', '-', $rawDate));
+                $contributionDate = $parsedDate->toDateString();
+            } catch (\Throwable $e) {
+                $rowErrors[] = "Row {$lineNumber} ({$borrower->full_name}): Invalid contribution_date '{$rawDate}'.";
+                continue;
+            }
+
+            // Determine billing period (explicit YYYY-MM column or derived from contribution_date)
+            $period = !empty($record['period']) && preg_match('/^\d{4}-\d{2}$/', $record['period'])
+                ? $record['period']
+                : $parsedDate->format('Y-m');
+
+            // Validate & normalize contribution type
+            $allowedTypes = ['monthly', 'registration', 'welfare', 'penalty'];
+            $type = in_array(strtolower($record['type'] ?? 'monthly'), $allowedTypes, true)
+                ? strtolower($record['type'])
+                : 'monthly';
+
+            // Duplicate transaction_code protection
+            $txCode = !empty($record['transaction_code']) ? strtoupper(trim($record['transaction_code'])) : null;
+            if ($txCode) {
+                $duplicateTx = Contribution::where('chama_id', $chamaId)
+                    ->where('transaction_code', $txCode)
+                    ->where('is_reversed', false)
+                    ->exists();
+
+                if ($duplicateTx) {
+                    $skippedCount++;
+                    $rowErrors[] = "Row {$lineNumber} ({$borrower->full_name}): Skipped — duplicate transaction_code '{$txCode}' already exists.";
+                    continue;
+                }
+            }
+
+            // Prevent duplicate lifetime registration fees
+            if ($type === 'registration') {
+                $hasReg = Contribution::where('borrower_id', $borrower->id)
+                    ->where('type', 'registration')
+                    ->where('is_reversed', false)
+                    ->exists();
+
+                if ($hasReg) {
+                    $skippedCount++;
+                    $rowErrors[] = "Row {$lineNumber} ({$borrower->full_name}): Skipped — registration fee already recorded.";
+                    continue;
+                }
+            }
+
+            // Resolve historical policy rule for that exact period
+            $rule = RuleService::forPeriod($period) ?? RuleService::ruleForContributionDate($contributionDate);
+            if (!$rule) {
+                $rowErrors[] = "Row {$lineNumber} ({$borrower->full_name}): No policy rule covers period {$period}.";
+                continue;
+            }
+
+            $notes = trim(($record['notes'] ?? '') ?: 'Historical CSV ledger import');
+
+            try {
+                DB::transaction(function () use (
+                    $borrower,
+                    $rule,
+                    $amount,
+                    $contributionDate,
+                    $period,
+                    $type,
+                    $txCode,
+                    $notes,
+                    $engine,
+                    $settings
+                ) {
+                    $receiptNo = $settings->generateReceiptNumber();
+
+                    $contribution = Contribution::create([
+                        'borrower_id'       => $borrower->id,
+                        'chama_id'          => $borrower->chama_id,
+                        'rule_id'           => $rule->id,
+                        'amount'            => $amount,
+                        'shares_amount'     => 0.00,
+                        'insurance_amount'  => 0.00,
+                        'contribution_date' => $contributionDate,
+                        'period'            => $period,
+                        'type'              => $type,
+                        'status'            => 'paid',
+                        'receipt_no'        => $receiptNo,
+                        'transaction_code'  => $txCode,
+                        'notes'             => $notes,
+                    ]);
+
+                    if ($type === 'monthly') {
+                        ContributionSchedule::firstOrCreate(
+                            ['borrower_id' => $borrower->id, 'period' => $period],
+                            [
+                                'chama_id'        => $borrower->chama_id,
+                                'rule_id'         => $rule->id,
+                                'expected_amount' => $rule->monthly_contribution,
+                                'paid_amount'     => 0,
+                                'balance'         => $rule->monthly_contribution,
+                                'penalty'         => 0,
+                                'due_date'        => Carbon::parse($period . '-01')->endOfMonth(),
+                                'status'          => 'pending',
+                            ]
+                        );
+
+                        $engine->applyContribution(
+                            $borrower->id,
+                            $amount,
+                            $period,
+                            false,
+                            $contribution
+                        );
+
+                        $actualShares = ShareLedger::where('contribution_id', $contribution->id)->sum('credit');
+                        $actualInsurance = InsuranceLedger::where('contribution_id', $contribution->id)->sum('credit');
+
+                        $contribution->update([
+                            'shares_amount'    => $actualShares,
+                            'insurance_amount' => $actualInsurance,
+                        ]);
+                    }
+
+                    if ($type === 'penalty') {
+                        $remainingPen = $amount;
+                        $fines = ContributionSchedule::where('borrower_id', $borrower->id)
+                            ->where('penalty', '>', 0)
+                            ->orderByRaw('CASE WHEN period = ? THEN 0 ELSE 1 END', [$period])
+                            ->orderBy('period', 'asc')
+                            ->lockForUpdate()
+                            ->get();
+
+                        foreach ($fines as $sched) {
+                            if ($remainingPen <= 0) {
+                                break;
+                            }
+                            $deduct = min((float) $sched->penalty, $remainingPen);
+                            $sched->penalty = round((float) $sched->penalty - $deduct, 2);
+                            $sched->save();
+                            $remainingPen = round($remainingPen - $deduct, 2);
+                        }
+                    }
+
+                    $lastVault = (float) (DB::table('central_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0);
+                    $isPenalty = ($type === 'penalty');
+
+                    DB::table('central_vault_ledgers')->insert([
+                        'chama_id'         => $borrower->chama_id,
+                        'type'             => $isPenalty ? 'contribution_penalty' : 'contribution_deposit',
+                        'transaction_code' => $txCode ?? $receiptNo,
+                        'description'      => ($isPenalty
+                            ? "BULK IMPORT PENALTY: Late fine imported for [{$borrower->firstname} {$borrower->lastname}] ({$period}). Receipt #"
+                            : "BULK IMPORT DEPOSIT: Historical contribution imported for [{$borrower->firstname} {$borrower->lastname}] ({$period}). Receipt #") . $receiptNo,
+                        'debit'            => 0,
+                        'credit'           => $amount,
+                        'balance'          => round($lastVault + $amount, 2),
+                        'user_id'          => auth()->id() ?? 1,
+                        'created_at'       => now(),
+                        'updated_at'       => now(),
+                    ]);
+                });
+
+                $importedCount++;
+            } catch (\Throwable $e) {
+                $rowErrors[] = "Row {$lineNumber} ({$borrower->full_name}): Failed — " . $e->getMessage();
+            }
+        }
+
+        fclose($handle);
+
+        $flash = redirect()->route('contributions.index')
+            ->with('success', "Bulk Contributions Import complete: {$importedCount} receipts posted, {$skippedCount} duplicates skipped.");
+
+        if (!empty($rowErrors)) {
+            $flash->with('import_errors', $rowErrors);
+        }
+
+        return $flash;
+    }
+
 
 }
