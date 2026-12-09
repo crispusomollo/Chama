@@ -34,8 +34,7 @@
     <!-- ========================================== -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
         
-        <!-- 📝 LEFT COLUMN: QUICK MEMBER ONBOARDING FORM (1/3 space) -->
-                <!-- 📝 LEFT COLUMN: QUICK MEMBER ONBOARDING + BULK IMPORT (1/3 space) -->
+        <!-- 📝 LEFT COLUMN: QUICK MEMBER ONBOARDING + BULK IMPORT (1/3 space) -->
         <div class="lg:col-span-1 space-y-6">
 
             <!-- CARD 1: SINGLE MEMBER ONBOARDING -->
