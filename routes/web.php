@@ -87,8 +87,11 @@ Route::middleware(['auth'])->group(function () {
     Route::put('/contributions/{id}/update', [ContributionController::class, 'update'])->name('contributions.update');
     Route::post('/contributions/{id}/reverse', [ContributionController::class, 'reverseContribution'])->name('contributions.reverse');
 
-    Route::get('/contributions/member/{borrower}/statement', [ContributionController::class, 'memberStatement'])->name('contributions.member.statement');
+    //Route::get('/contributions/member/{borrower}/statement', [ContributionController::class, 'memberStatement'])->name('contributions.member.statement');
     
+    Route::get('/member-statements', [ContributionController::class, 'memberStatementUi'])->name('member.statements.index');
+    Route::get('/contributions/member/{borrower}/statement', [ContributionController::class, 'memberStatement'])->name('contributions.member.statement');
+
     // --- YEARLY CONTRIBUTION MATRIX REPORT ENDPOINTS ---
     Route::get('/contributions/yearly-summary', [\App\Http\Controllers\ContributionController::class, 'yearlySummaryReport'])->name('contributions.yearly_summary');
     Route::get('/contributions/yearly-summary/excel', [\App\Http\Controllers\ContributionController::class, 'exportYearlySummaryExcel'])->name('contributions.yearly_summary.excel');

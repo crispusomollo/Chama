@@ -30,6 +30,11 @@
                     <span class="text-red-700 bg-red-50 px-2.5 py-1 rounded-lg border border-red-200 uppercase tracking-wide font-black text-[11px] shadow-3xs animate-pulse">{{ $creditScore }}/100 (High Risk)</span>
                 @endif
             </div>
+            <a href="{{ route('member.statements.index', ['borrower_id' => $borrower->id]) }}"
+   class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-3xs transition">
+    📄 Full Member Statement
+</a>
+
             <a href="{{ route('borrowers.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-3xs">
                 ← Back To Directory
             </a>

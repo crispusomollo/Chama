@@ -2,32 +2,30 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Contribution;
-use App\Models\Borrower;
 use Illuminate\Http\Request;
-
-use App\Services\ContributionEngineService;
-use App\Models\ContributionSchedule;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
+use Carbon\Carbon;
+
+use App\Models\Contribution;
+use App\Models\Borrower;
+use App\Services\ContributionEngineService;
+use App\Models\ContributionSchedule;
+use App\Models\InsuranceLedger;
+use App\Models\ShareLedger;   
+use App\Models\AuditLog;
+use App\Models\WelfareClaim;
+use App\Models\Setting;
+
 use App\Exports\ContributionsExport;
-use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\ContributionsStyledExport;
+
+use Maatwebsite\Excel\Facades\Excel;
+
 use Barryvdh\DomPDF\Facade\Pdf;
 
-use App\Models\InsuranceLedger;
-
 use App\Services\SettingService;
-
 use App\Services\RuleService;
-
-use App\Models\ShareLedger;   
-
-use App\Models\AuditLog;
-
-use App\Models\WelfareClaim;
-
 
 class ContributionController extends Controller
 {
@@ -1161,7 +1159,7 @@ class ContributionController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function memberStatement(Borrower $borrower)
+    /*public function memberStatement(Borrower $borrower)
     {
     $contributions = Contribution::where(
             'borrower_id',
@@ -1189,12 +1187,12 @@ class ContributionController extends Controller
             'contributions',
             'total'
         )
-    );*/
+    );
 
     return $pdf->stream(
         $borrower->full_name . '-statement.pdf'
     );
-    }
+    }*/
 
 
 
@@ -2924,6 +2922,172 @@ public function exportYearlySummaryPdf(Request $request)
         }
 
         return $flash;
+    }
+
+
+    /**
+     * Interactive ERP Member Financial Statement UI (Contributions, Sub-Ledgers, Loans & Welfare).
+     */
+    public function memberStatementUi(Request $request)
+    {
+        $borrowers = Borrower::orderBy('firstname')->get();
+        $selectedBorrowerId = $request->input('borrower_id') ?: ($borrowers->first()?->id);
+        $fromDate = $request->input('from_date');
+        $toDate   = $request->input('to_date');
+        $currency = Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+
+        $borrower = $selectedBorrowerId ? Borrower::find($selectedBorrowerId) : null;
+
+        if (!$borrower) {
+            return view('contributions.member_statement_ui', [
+                'borrowers'         => $borrowers,
+                'borrower'          => null,
+                'currency'          => $currency,
+                'fromDate'          => $fromDate,
+                'toDate'            => $toDate,
+                'contributions'     => collect(),
+                'shareEntries'      => collect(),
+                'insuranceEntries'  => collect(),
+                'loans'             => collect(),
+                'repayments'        => collect(),
+                'welfareClaims'     => collect(),
+                'summary'           => [],
+            ]);
+        }
+
+        // 1. Contributions History (filtered by date if provided)
+        $contribQuery = Contribution::where('borrower_id', $borrower->id);
+        if ($fromDate) {
+            $contribQuery->whereDate('contribution_date', '>=', $fromDate);
+        }
+        if ($toDate) {
+            $contribQuery->whereDate('contribution_date', '<=', $toDate);
+        }
+        $contributions = $contribQuery->orderBy('contribution_date', 'desc')->orderBy('id', 'desc')->get();
+
+        // 2. Shares & Insurance Running Sub-Ledgers
+        $shareQuery = ShareLedger::where('borrower_id', $borrower->id);
+        $insQuery   = InsuranceLedger::where('borrower_id', $borrower->id);
+        if ($fromDate) {
+            $shareQuery->whereDate('transaction_date', '>=', $fromDate);
+            $insQuery->whereDate('transaction_date', '>=', $fromDate);
+        }
+        if ($toDate) {
+            $shareQuery->whereDate('transaction_date', '<=', $toDate);
+            $insQuery->whereDate('transaction_date', '<=', $toDate);
+        }
+        $shareEntries     = $shareQuery->orderBy('id', 'asc')->get();
+        $insuranceEntries = $insQuery->orderBy('id', 'asc')->get();
+
+        // 3. Loans & Repayments
+        $loans = \App\Models\Loan::where('borrower_id', $borrower->id)
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $loanIds = $loans->pluck('id');
+        $repaymentQuery = \App\Models\Repayment::with('loan')->whereIn('loan_id', $loanIds);
+        if ($fromDate) {
+            $repaymentQuery->whereDate('payment_date', '>=', $fromDate);
+        }
+        if ($toDate) {
+            $repaymentQuery->whereDate('payment_date', '<=', $toDate);
+        }
+        $repayments = $repaymentQuery->orderBy('payment_date', 'desc')->orderBy('id', 'desc')->get();
+
+        // 4. Welfare Claims
+        //$welfareClaims = WelfareClaim::where('borrower_id', $borrower->id)
+        //    ->orderBy('created_at', 'desc')
+        //    ->get();
+        // 4. Welfare Claims (foreign key on welfare_claims table is member_id)
+        $welfareClaims = WelfareClaim::where('member_id', $borrower->id)
+          ->orderBy('created_at', 'desc')
+          ->get();
+
+
+        // 5. All-Time Account Snapshot Summary
+        $netShares = round(
+            ShareLedger::where('borrower_id', $borrower->id)->sum('credit')
+            - ShareLedger::where('borrower_id', $borrower->id)->sum('debit'),
+            2
+        );
+        //$netInsurance = round(
+        //    InsuranceLedger::where('borrower_id', $borrower->id)->sum('credit')
+        //    - InsuranceLedger::where('borrower_id', $borrower->id)->sum('debit'),
+        //    2
+        //);
+        $netInsurance = round(
+            InsuranceLedger::where('borrower_id', $borrower->id)->sum('credit')
+            - InsuranceLedger::where('borrower_id', $borrower->id)
+                ->where('description', 'not like', 'Welfare Payout%')
+                ->where('transaction_type', '!=', 'welfare_payout')
+                ->sum('debit'),
+            2
+        );
+
+        $totalDisbursedLoans = round(
+            $loans->where('application_status', 'approved')->sum('amount'),
+            2
+        );
+        $outstandingLoanBalance = round(
+            $loans->whereIn('loan_status', ['active', 'ongoing', 'overdue'])->sum('balance'),
+            2
+        );
+        $approvedWelfare = round(
+            $welfareClaims->where('status', 'approved')->sum('amount_approved'),
+            2
+        );
+
+        $summary = [
+            'net_shares'       => $netShares,
+            'net_insurance'    => $netInsurance,
+            'total_loans'      => $totalDisbursedLoans,
+            'loan_balance'     => $outstandingLoanBalance,
+            'approved_welfare' => $approvedWelfare,
+        ];
+
+        return view('contributions.member_statement_ui', compact(
+            'borrowers',
+            'borrower',
+            'currency',
+            'fromDate',
+            'toDate',
+            'contributions',
+            'shareEntries',
+            'insuranceEntries',
+            'loans',
+            'repayments',
+            'welfareClaims',
+            'summary'
+        ));
+    }
+
+    /**
+     * Download Official Member Statement PDF (supports optional date range & excludes voided receipts).
+     */
+    public function memberStatement(Request $request, Borrower $borrower)
+    {
+        $fromDate = $request->input('from_date');
+        $toDate   = $request->input('to_date');
+
+        $query = Contribution::where('borrower_id', $borrower->id)
+            ->where('is_reversed', false);
+
+        if ($fromDate) {
+            $query->whereDate('contribution_date', '>=', $fromDate);
+        }
+        if ($toDate) {
+            $query->whereDate('contribution_date', '<=', $toDate);
+        }
+
+        $contributions = $query->orderBy('contribution_date', 'asc')->orderBy('id', 'asc')->get();
+        $totalAmount   = $contributions->sum('amount');
+
+        $pdf = Pdf::loadView(
+            'contributions.exports.member-statement',
+            compact('borrower', 'contributions', 'totalAmount', 'fromDate', 'toDate')
+        )->setPaper('a4', 'portrait');
+
+        return $pdf->download(str_replace(' ', '_', $borrower->full_name) . '_Statement_' . date('Y-m-d') . '.pdf');
     }
 
 
