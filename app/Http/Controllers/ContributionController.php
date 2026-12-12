@@ -2854,7 +2854,8 @@ public function exportYearlySummaryPdf(Request $request)
                             $borrower->id,
                             $amount,
                             $period,
-                            false,
+                            //false,
+                            true,
                             $contribution
                         );
 

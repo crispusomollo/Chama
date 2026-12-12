@@ -432,7 +432,7 @@ class ContributionEngineService
      * APPLY CONTRIBUTION PAYMENT & CHRONOLOGICALLY SPLIT ENTRY RECORDS
      * ⚡ PERIOD-BY-PERIOD GENERATION ENGINE
      */
-        public function applyContribution(
+     /*   public function applyContribution(
         $borrowerId,
         $amount,
         $startingPeriod,
@@ -448,7 +448,7 @@ class ContributionEngineService
         |--------------------------------------------------------------------------
         | 0. IF CHECKED: CLEAR OLDEST UNPAID / OVERDUE ARREARS CHRONOLOGICALLY FIRST
         |--------------------------------------------------------------------------
-        */
+        *
         if ($clearHistoricalArrears && $remainingAmount > 0) {
             $unpaidArrears = ContributionSchedule::where('borrower_id', $borrowerId)
                 ->where('balance', '>', 0)
@@ -486,7 +486,7 @@ class ContributionEngineService
         |--------------------------------------------------------------------------
         | 1. RESOLVE THE SELECTED PRIMARY STARTING MONTH
         |--------------------------------------------------------------------------
-        */
+        *
         $currentSchedule = $this->ensureScheduleExists($borrowerId, $startingPeriod);
         $amountNeeded = $currentSchedule->balance;
         
@@ -514,7 +514,7 @@ class ContributionEngineService
             // Post chronological sub-ledger allocation metrics for this exact month entry line
             if ($contribution) {
                 $this->allocateMonthlySplitsToLedger($contribution, $paymentApplied, $startingPeriod);
-            }*/
+            }*
 
                         $currentSchedule->paid_amount += $paymentApplied;
             $currentSchedule->balance = $currentSchedule->expected_amount - $currentSchedule->paid_amount;
@@ -539,7 +539,7 @@ class ContributionEngineService
         |--------------------------------------------------------------------------
         | 2. DISTRIBUTE EXCESS CAPITAL ACROSS FUTURE MONTHS CHRONOLOGICALLY
         |--------------------------------------------------------------------------
-        */
+        *
         $trackerDate = \Carbon\Carbon::parse($startingPeriod . '-01');
         
         while ($remainingAmount > 0) {
@@ -580,7 +580,7 @@ class ContributionEngineService
             // Post chronological sub-ledger allocation metrics for this consecutive month loop iteration
             if ($contribution) {
                 $this->allocateMonthlySplitsToLedger($contribution, $paymentApplied, $nextPeriod);
-            }*/
+            }*
 
                         $newSchedule->paid_amount += $paymentApplied;
             $newSchedule->balance = $newSchedule->expected_amount - $newSchedule->paid_amount;
@@ -600,7 +600,142 @@ class ContributionEngineService
             }
 
         }
+    }*/
+
+        public function applyContribution(
+        $borrowerId,
+        $amount,
+        $startingPeriod,
+        $clearHistoricalArrears = false,
+        $contribution = null
+    ) {
+        $remainingAmount = round((float) $amount, 2);
+        $borrower = Borrower::findOrFail($borrowerId);
+        $regDate = $borrower->registration_date ? Carbon::parse($borrower->registration_date) : $borrower->created_at;
+        $registrationPeriod = $regDate->format('Y-m');
+
+        /*
+        |--------------------------------------------------------------------------
+        | 0. IF CHECKED: BACKFILL MISSING SCHEDULES FROM REGISTRATION UP TO
+        |    $startingPeriod AND CLEAR OLDEST ARREARS FIRST (NEVER FUTURE MONTHS!)
+        |--------------------------------------------------------------------------
+        */
+        if ($clearHistoricalArrears && $remainingAmount > 0) {
+            // Ensure every month from registrationPeriod up to startingPeriod exists in contribution_schedules
+            $cursor = Carbon::parse($registrationPeriod . '-01');
+            $endCursor = Carbon::parse($startingPeriod . '-01');
+
+            while ($cursor->lte($endCursor)) {
+                $this->ensureScheduleExists($borrowerId, $cursor->format('Y-m'));
+                $cursor->addMonth();
+            }
+
+            // Clear oldest unpaid schedules ONLY up to $startingPeriod (excludes future months like 2026-12!)
+            $unpaidArrears = ContributionSchedule::where('borrower_id', $borrowerId)
+                ->where('period', '<=', $startingPeriod)
+                ->where('balance', '>', 0)
+                ->orderBy('period', 'asc')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($unpaidArrears as $arrearSchedule) {
+                if ($remainingAmount <= 0) {
+                    break;
+                }
+
+                $paymentApplied = min((float) $arrearSchedule->balance, $remainingAmount);
+
+                $arrearSchedule->paid_amount = round((float) $arrearSchedule->paid_amount + $paymentApplied, 2);
+                $arrearSchedule->balance     = round((float) $arrearSchedule->expected_amount - (float) $arrearSchedule->paid_amount, 2);
+                $arrearSchedule->status      = ($arrearSchedule->balance <= 0) ? 'paid' : 'partial';
+                $arrearSchedule->save();
+
+                $remainingAmount = round($remainingAmount - $paymentApplied, 2);
+
+                if ($contribution) {
+                    ContributionAllocation::create([
+                        'contribution_id'          => $contribution->id,
+                        'contribution_schedule_id' => $arrearSchedule->id,
+                        'amount'                   => $paymentApplied,
+                    ]);
+
+                    $this->allocateMonthlySplitsToLedger($contribution, $paymentApplied, $arrearSchedule->period);
+                }
+            }
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 1. RESOLVE THE SELECTED PRIMARY STARTING MONTH (IF NOT ALREADY CLEARED)
+        |--------------------------------------------------------------------------
+        */
+        $currentSchedule = $this->ensureScheduleExists($borrowerId, $startingPeriod);
+        $amountNeeded = (float) $currentSchedule->balance;
+
+        if ($amountNeeded > 0 && $remainingAmount > 0) {
+            $paymentApplied = ($remainingAmount >= $amountNeeded) ? $amountNeeded : $remainingAmount;
+
+            $currentSchedule->paid_amount = round((float) $currentSchedule->paid_amount + $paymentApplied, 2);
+            $currentSchedule->balance     = round((float) $currentSchedule->expected_amount - (float) $currentSchedule->paid_amount, 2);
+            $currentSchedule->status      = ($currentSchedule->balance <= 0) ? 'paid' : 'partial';
+            $currentSchedule->save();
+
+            $remainingAmount = round($remainingAmount - $paymentApplied, 2);
+
+            if ($contribution) {
+                ContributionAllocation::create([
+                    'contribution_id'          => $contribution->id,
+                    'contribution_schedule_id' => $currentSchedule->id,
+                    'amount'                   => $paymentApplied,
+                ]);
+
+                $this->allocateMonthlySplitsToLedger($contribution, $paymentApplied, $startingPeriod);
+            }
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 2. DISTRIBUTE ANY REMAINING EXCESS CAPITAL ACROSS FUTURE MONTHS
+        |--------------------------------------------------------------------------
+        */
+        $trackerDate = Carbon::parse($startingPeriod . '-01');
+
+        while ($remainingAmount > 0) {
+            $trackerDate->addMonth();
+            $nextPeriod = $trackerDate->format('Y-m');
+
+            if (!$clearHistoricalArrears && $nextPeriod < $registrationPeriod) {
+                continue;
+            }
+
+            $newSchedule = $this->ensureScheduleExists($borrowerId, $nextPeriod);
+            $amountNeeded = (float) $newSchedule->balance;
+
+            if ($amountNeeded <= 0) {
+                continue;
+            }
+
+            $paymentApplied = ($remainingAmount >= $amountNeeded) ? $amountNeeded : $remainingAmount;
+
+            $newSchedule->paid_amount = round((float) $newSchedule->paid_amount + $paymentApplied, 2);
+            $newSchedule->balance     = round((float) $newSchedule->expected_amount - (float) $newSchedule->paid_amount, 2);
+            $newSchedule->status      = ($newSchedule->balance <= 0) ? 'paid' : 'partial';
+            $newSchedule->save();
+
+            $remainingAmount = round($remainingAmount - $paymentApplied, 2);
+
+            if ($contribution) {
+                ContributionAllocation::create([
+                    'contribution_id'          => $contribution->id,
+                    'contribution_schedule_id' => $newSchedule->id,
+                    'amount'                   => $paymentApplied,
+                ]);
+
+                $this->allocateMonthlySplitsToLedger($contribution, $paymentApplied, $nextPeriod);
+            }
+        }
     }
+
 
     /**
      * PRIVATE COMPLIANCE HELPER: Compute proportional rules fractions per calendar month
