@@ -1853,7 +1853,7 @@ public function exportYearlySummaryPdf(Request $request)
 
 
 
-    public function yearlySummaryReport(Request $request)
+    /*public function yearlySummaryReport(Request $request)
     {
         $search = $request->input('search');
         $filterYears = $request->input('filter_years', []);
@@ -2211,7 +2211,7 @@ public function exportYearlySummaryPdf(Request $request)
             ->setPaper('a4', 'landscape');
 
         return $pdf->download('Filtered_Chama_Ledger_Matrix_Report_' . date('Y-m-d') . '.pdf');
-    }
+    }*/
 
     
     /**
@@ -3089,6 +3089,258 @@ public function exportYearlySummaryPdf(Request $request)
 
         return $pdf->download(str_replace(' ', '_', $borrower->full_name) . '_Statement_' . date('Y-m-d') . '.pdf');
     }
+
+        /**
+     * Shared helper to build the Lifetime Ledger Matrix dataset directly from
+     * ShareLedger and InsuranceLedger grouped by each covered month's calendar year.
+     */
+    private function buildYearlySummaryMatrix(Request $request): array
+    {
+        $search = $request->input('search');
+        $filterYears = $request->input('filter_years', []);
+        $regYear = $request->input('reg_year');
+
+        // 1. Gather filtered members
+        $borrowerQuery = \App\Models\Borrower::query();
+        if ($search) {
+            $borrowerQuery->where(function ($q) use ($search) {
+                $q->where('firstname', 'like', "%{$search}%")
+                  ->orWhere('lastname', 'like', "%{$search}%");
+            });
+        }
+        if ($regYear) {
+            $borrowerQuery->whereYear('registration_date', $regYear);
+        }
+        $members = $borrowerQuery->orderBy('firstname', 'asc')->get();
+
+        // 2. Fetch all distinct calendar years across ShareLedger & InsuranceLedger (SQLite/MySQL/PgSQL safe)
+        $shareYears = \App\Models\ShareLedger::whereNotNull('transaction_date')
+            ->selectRaw('DISTINCT SUBSTR(transaction_date, 1, 4) as calendar_year')
+            ->pluck('calendar_year')
+            ->toArray();
+
+        $insYears = \App\Models\InsuranceLedger::whereNotNull('transaction_date')
+            ->selectRaw('DISTINCT SUBSTR(transaction_date, 1, 4) as calendar_year')
+            ->pluck('calendar_year')
+            ->toArray();
+
+        $allAvailableYears = array_values(array_unique(array_merge($shareYears, $insYears)));
+        sort($allAvailableYears);
+
+        $availableYears = !empty($filterYears)
+            ? array_values(array_intersect($allAvailableYears, $filterYears))
+            : $allAvailableYears;
+
+        if (empty($availableYears)) {
+            $availableYears = [date('Y')];
+        }
+
+        // 3. Map system split rules per calendar year
+        $yearRulesMap = [];
+        foreach ($availableYears as $year) {
+            $activeRuleForYear = \App\Models\SystemRule::where('effective_from', '<=', "{$year}-12-31")
+                ->orderBy('effective_from', 'desc')
+                ->first();
+
+            $yearRulesMap[$year] = [
+                'has_split' => $activeRuleForYear ? ((float) $activeRuleForYear->insurance_allocation > 0) : true,
+            ];
+        }
+
+        // 4. Pre-aggregate ShareLedger & InsuranceLedger grouped by borrower_id and year (avoids N+1 queries)
+        $sharesGrouped = \App\Models\ShareLedger::selectRaw('borrower_id, SUBSTR(transaction_date, 1, 4) as yr, COALESCE(SUM(credit) - SUM(debit), 0) as net_shares')
+            ->groupBy('borrower_id', 'yr')
+            ->get()
+            ->groupBy('borrower_id');
+
+        $insuranceGrouped = \App\Models\InsuranceLedger::where('transaction_type', '!=', 'welfare_payout')
+            ->selectRaw('borrower_id, SUBSTR(transaction_date, 1, 4) as yr, COALESCE(SUM(credit) - SUM(debit), 0) as net_ins')
+            ->groupBy('borrower_id', 'yr')
+            ->get()
+            ->groupBy('borrower_id');
+
+        // 5. Initialize grand totals & build matrix rows
+        $grandTotals = [
+            'years'              => [],
+            'lifetime_shares'    => 0.0,
+            'lifetime_insurance' => 0.0,
+            'lifetime_gross'     => 0.0,
+        ];
+        foreach ($availableYears as $year) {
+            $grandTotals['years'][$year] = ['shares' => 0.0, 'insurance' => 0.0, 'gross' => 0.0];
+        }
+
+        $matrixReportData = [];
+        foreach ($members as $member) {
+            $memberSharesByYear = ($sharesGrouped->get($member->id) ?? collect())->keyBy('yr');
+            $memberInsByYear    = ($insuranceGrouped->get($member->id) ?? collect())->keyBy('yr');
+
+            $memberRow = (object) [
+                'full_name'              => $member->firstname . ' ' . $member->lastname,
+                'reg_year'               => $member->registration_date
+                    ? \Carbon\Carbon::parse($member->registration_date)->format('Y')
+                    : ($member->created_at ? $member->created_at->format('Y') : '—'),
+                'yearly_slots'           => [],
+                'member_shares_total'    => 0.0,
+                'member_insurance_total' => 0.0,
+                'member_gross_total'     => 0.0,
+            ];
+
+            foreach ($availableYears as $year) {
+                $s = round((float) ($memberSharesByYear->get((string) $year)->net_shares ?? 0), 2);
+                $i = round((float) ($memberInsByYear->get((string) $year)->net_ins ?? 0), 2);
+                $g = round($s + $i, 2);
+
+                $memberRow->yearly_slots[$year] = (object) [
+                    'shares'    => $s,
+                    'insurance' => $i,
+                    'gross'     => $g,
+                ];
+
+                $memberRow->member_shares_total    = round($memberRow->member_shares_total + $s, 2);
+                $memberRow->member_insurance_total = round($memberRow->member_insurance_total + $i, 2);
+                $memberRow->member_gross_total     = round($memberRow->member_gross_total + $g, 2);
+
+                $grandTotals['years'][$year]['shares']    = round($grandTotals['years'][$year]['shares'] + $s, 2);
+                $grandTotals['years'][$year]['insurance'] = round($grandTotals['years'][$year]['insurance'] + $i, 2);
+                $grandTotals['years'][$year]['gross']     = round($grandTotals['years'][$year]['gross'] + $g, 2);
+            }
+
+            $grandTotals['lifetime_shares']    = round($grandTotals['lifetime_shares'] + $memberRow->member_shares_total, 2);
+            $grandTotals['lifetime_insurance'] = round($grandTotals['lifetime_insurance'] + $memberRow->member_insurance_total, 2);
+            $grandTotals['lifetime_gross']     = round($grandTotals['lifetime_gross'] + $memberRow->member_gross_total, 2);
+
+            $matrixReportData[] = $memberRow;
+        }
+
+        return compact(
+            'matrixReportData',
+            'availableYears',
+            'allAvailableYears',
+            'yearRulesMap',
+            'grandTotals',
+            'search',
+            'filterYears',
+            'regYear'
+        );
+    }
+
+    public function yearlySummaryReport(Request $request)
+    {
+        $currencyBase = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+        $data = $this->buildYearlySummaryMatrix($request);
+
+        return view('contributions.yearly_summary', array_merge($data, [
+            'currencyBase' => $currencyBase,
+        ]));
+    }
+
+    public function exportYearlySummaryExcel(Request $request)
+    {
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+        $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA LIFETIME LEDGER DIRECTORY';
+
+        $data = $this->buildYearlySummaryMatrix($request);
+        $matrixReportData = $data['matrixReportData'];
+        $availableYears   = $data['availableYears'];
+        $yearRulesMap     = $data['yearRulesMap'];
+        $grandTotals      = $data['grandTotals'];
+
+        return response()->streamDownload(function () use ($matrixReportData, $availableYears, $yearRulesMap, $grandTotals, $brandingTitle, $currency) {
+            $handle = fopen('php://output', 'w');
+            fputs($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, [strtoupper($brandingTitle)]);
+            fputcsv($handle, ['Continuous Reconciled Ledger Matrix Extract | Unit Base: ' . $currency]);
+            fputcsv($handle, ['Filter Parameters Active - Generation Timestamp: ' . date('d M Y H:i')]);
+            fputcsv($handle, []);
+
+            // Row 1 Header
+            $row1 = ['#', 'Member Profile Name', 'Reg. Year'];
+            foreach ($availableYears as $year) {
+                $row1[] = $year . ' (Statement Metrics)';
+                if ($yearRulesMap[$year]['has_split']) {
+                    $row1[] = '';
+                    $row1[] = '';
+                }
+            }
+            $row1[] = 'MEMBER GRAND TOTALS';
+            $row1[] = '';
+            $row1[] = '';
+            fputcsv($handle, $row1);
+
+            // Row 2 Header
+            $row2 = ['', '', ''];
+            foreach ($availableYears as $year) {
+                if ($yearRulesMap[$year]['has_split']) {
+                    $row2[] = 'Shares';
+                    $row2[] = 'Insurance';
+                    $row2[] = 'Gross Total';
+                } else {
+                    $row2[] = 'Total Contribution';
+                }
+            }
+            $row2[] = 'Total Shares';
+            $row2[] = 'Total Insurance';
+            $row2[] = 'Lifetime Accumulation';
+            fputcsv($handle, $row2);
+
+            foreach ($matrixReportData as $index => $row) {
+                $memberLine = [$index + 1, $row->full_name, $row->reg_year];
+
+                foreach ($availableYears as $year) {
+                    $slot = $row->yearly_slots[$year];
+                    if ($yearRulesMap[$year]['has_split']) {
+                        $memberLine[] = number_format($slot->shares, 2, '.', '');
+                        $memberLine[] = number_format($slot->insurance, 2, '.', '');
+                        $memberLine[] = number_format($slot->gross, 2, '.', '');
+                    } else {
+                        $memberLine[] = number_format($slot->gross, 2, '.', '');
+                    }
+                }
+
+                $memberLine[] = number_format($row->member_shares_total, 2, '.', '');
+                $memberLine[] = number_format($row->member_insurance_total, 2, '.', '');
+                $memberLine[] = number_format($row->member_gross_total, 2, '.', '');
+
+                fputcsv($handle, $memberLine);
+            }
+
+            // System Grand Totals Row
+            $totalLine = ['GRAND TOTALS', 'SYSTEM CONSOLIDATED BALANCES', 'Cumulative Sums'];
+            foreach ($availableYears as $year) {
+                if ($yearRulesMap[$year]['has_split']) {
+                    $totalLine[] = number_format($grandTotals['years'][$year]['shares'], 2, '.', '');
+                    $totalLine[] = number_format($grandTotals['years'][$year]['insurance'], 2, '.', '');
+                    $totalLine[] = number_format($grandTotals['years'][$year]['gross'], 2, '.', '');
+                } else {
+                    $totalLine[] = number_format($grandTotals['years'][$year]['gross'], 2, '.', '');
+                }
+            }
+            $totalLine[] = number_format($grandTotals['lifetime_shares'], 2, '.', '');
+            $totalLine[] = number_format($grandTotals['lifetime_insurance'], 2, '.', '');
+            $totalLine[] = number_format($grandTotals['lifetime_gross'], 2, '.', '');
+            fputcsv($handle, $totalLine);
+
+            fclose($handle);
+        }, 'Filtered_Chama_Lifetime_Matrix_' . date('Y-m-d') . '.csv');
+    }
+
+    public function exportYearlySummaryPdf(Request $request)
+    {
+        $currency = \App\Models\Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+        $brandingTitle = \App\Models\Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA LIFETIME LEDGER DIRECTORY';
+
+        $data = $this->buildYearlySummaryMatrix($request);
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('contributions.exports.yearly_summary_pdf', array_merge($data, [
+            'currency'      => $currency,
+            'brandingTitle' => $brandingTitle,
+        ]))->setPaper('a4', 'landscape');
+
+        return $pdf->download('Filtered_Chama_Ledger_Matrix_Report_' . date('Y-m-d') . '.pdf');
+    }
+
 
 
 }
