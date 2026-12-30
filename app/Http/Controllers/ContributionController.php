@@ -35,6 +35,7 @@ class ContributionController extends Controller
         ContributionEngineService $engine
     ) {
         $search = $request->search;
+        $typeFilter = $request->input('type_filter');
         $currentMonth = now()->format('Y-m');
 
         $engine->generateMonthlySchedules();
@@ -45,7 +46,7 @@ class ContributionController extends Controller
         | CONTRIBUTIONS DATA SHEET
         |--------------------------------------------------------------------------
         */
-        $contributions = Contribution::with('borrower')
+        /*$contributions = Contribution::with('borrower')
             ->when($search, function ($query) use ($search) {
                 $query->whereHas('borrower', function ($q) use ($search) {
                     $q->where('firstname', 'like', "%{$search}%")
@@ -56,7 +57,27 @@ class ContributionController extends Controller
             ->select('contributions.*')
             ->orderBy('period', 'desc')
             ->orderBy('id', 'desc')
-            ->paginate(10);
+            ->paginate(10);*/
+
+        $contributions = Contribution::with('borrower')
+            ->when($search, function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('receipt_no', 'like', "%{$search}%")
+                      ->orWhere('transaction_code', 'like', "%{$search}%")
+                      ->orWhereHas('borrower', function ($b) use ($search) {
+                          $b->where('firstname', 'like', "%{$search}%")
+                            ->orWhere('lastname', 'like', "%{$search}%")
+                            ->orWhere('contact_no', 'like', "%{$search}%");
+                      });
+                });
+            })
+            ->when($typeFilter, function ($query) use ($typeFilter) {
+                $query->where('type', $typeFilter);
+            })
+            ->select('contributions.*')
+            ->orderBy('id', 'desc')
+            ->paginate(10)
+            ->withQueryString();
 
         /*
         |--------------------------------------------------------------------------

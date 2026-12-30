@@ -276,15 +276,55 @@
         </div>
 
         
-
-        <!-- 🗂️ RIGHT COLUMN: HISTORICAL CONTRIBUTIONS LEDGER LIST -->
+                <!-- 🗂️ RIGHT COLUMN: HISTORICAL CONTRIBUTIONS LEDGER LIST -->
         <div class="lg:col-span-2 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
-            <div class="p-4 bg-gray-50/80 border-b flex justify-between items-center">
+            <div class="p-4 bg-gray-50/80 border-b flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                 <div>
                     <h3 class="font-bold text-gray-800 text-sm">Recent Contributions Log Ledger</h3>
                     <p class="text-[11px] text-gray-500 mt-0.5">Archived directory tracking issued master receipts and historical split logs.</p>
                 </div>
+
+                <!-- 🔍 SEARCH & TYPE FILTER BAR -->
+                <form method="GET" action="{{ route('contributions.index') }}" class="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full xl:w-auto">
+                    
+                    <!-- Type Filter Dropdown -->
+                    <select 
+                        name="type_filter" 
+                        onchange="this.form.submit()"
+                        class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:ring-blue-500 focus:border-blue-500 bg-white text-gray-700 font-medium"
+                    >
+                        <option value="">All Types</option>
+                        <option value="monthly" {{ request('type_filter') === 'monthly' ? 'selected' : '' }}>Monthly</option>
+                        <option value="registration" {{ request('type_filter') === 'registration' ? 'selected' : '' }}>Registration</option>
+                        <option value="welfare" {{ request('type_filter') === 'welfare' ? 'selected' : '' }}>Welfare</option>
+                        <option value="penalty" {{ request('type_filter') === 'penalty' ? 'selected' : '' }}>Penalty</option>
+                    </select>
+
+                    <!-- Search Input -->
+                    <div class="relative flex-1 sm:w-56">
+                        <input 
+                            type="text" 
+                            name="search" 
+                            value="{{ request('search') }}" 
+                            placeholder="Receipt, ref code, or member..." 
+                            class="w-full border border-gray-300 rounded-lg pl-3 pr-7 py-1.5 text-xs focus:ring-blue-500 focus:border-blue-500 bg-white text-gray-800"
+                        >
+                        @if(request('search') || request('type_filter'))
+                            <a href="{{ route('contributions.index') }}" 
+                               title="Reset filters"
+                               class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 font-bold text-sm leading-none">
+                                &times;
+                            </a>
+                        @endif
+                    </div>
+
+                    <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-3 py-1.5 rounded-lg transition shadow-2xs whitespace-nowrap">
+                        Filter
+                    </button>
+                </form>
             </div>
+
+
 
             <div class="overflow-x-auto">
                 <table class="w-full text-xs">
@@ -299,14 +339,29 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
-                        @forelse($contributions as $item)
+                                                @forelse($contributions as $item)
+                            @php
+                                $typeStyles = [
+                                    'monthly'      => 'bg-blue-50 text-blue-700 border-blue-200',
+                                    'registration' => 'bg-purple-50 text-purple-700 border-purple-200',
+                                    'welfare'      => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                    'penalty'      => 'bg-amber-50 text-amber-700 border-amber-200',
+                                ];
+                                $badgeClass = $typeStyles[$item->type] ?? 'bg-gray-100 text-gray-600 border-gray-200';
+                            @endphp
                             <tr class="hover:bg-gray-50/50 transition {{ $item->is_reversed ? 'bg-red-50/30' : '' }}">
-                                <td class="px-4 py-3.5 font-bold font-mono text-gray-500 flex items-center gap-1">
-                                    {{ $item->receipt_no ?? '-' }}
-                                    @if($item->is_reversed)
-                                        <span class="text-[8px] bg-red-100 text-red-700 font-black px-1 rounded uppercase tracking-wide border border-red-200">VOID</span>
-                                    @endif
+                                <td class="px-4 py-3.5 font-bold font-mono text-gray-500">
+                                    <div class="flex items-center gap-1.5">
+                                        <span>{{ $item->receipt_no ?? '-' }}</span>
+                                        @if($item->is_reversed)
+                                            <span class="text-[8px] bg-red-100 text-red-700 font-black px-1 rounded uppercase tracking-wide border border-red-200">VOID</span>
+                                        @endif
+                                    </div>
+                                    <span class="inline-block mt-1 font-sans text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border {{ $badgeClass }}">
+                                        {{ $item->type ?? 'monthly' }}
+                                    </span>
                                 </td>
+
                                 <td class="px-4 py-3.5 font-mono text-slate-700 font-bold uppercase text-[11px]">
                                     {{ $item->transaction_code ?? 'N/A' }}
                                 </td>
