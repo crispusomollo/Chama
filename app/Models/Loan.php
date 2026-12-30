@@ -46,6 +46,10 @@ class Loan extends Model
         'approved_at',
         'approved_by',
 
+        'reviewer_notes',
+        //'reviewed_by',
+        //'reviewed_at',
+
         /*
         |--------------------------------------------------------------------------
         | FINANCIALS

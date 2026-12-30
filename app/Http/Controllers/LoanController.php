@@ -446,6 +446,13 @@ class LoanController extends Controller
         $overdueLoans = (clone $baseQuery)->where('loan_status', 'overdue')
             ->orderBy('id', $sortDirection)->paginate(15, ['*'], 'over_page')->withQueryString();
 
+        $cancelledLoans = (clone $baseQuery)
+            ->where(function ($q) {
+                $q->whereIn('loan_status', ['cancelled', 'reversed'])
+                  ->orWhereIn('application_status', ['cancelled', 'reversed']);
+            })
+            ->orderBy('id', $sortDirection)->paginate(15, ['*'], 'canc_page')->withQueryString();
+
         $completedLoans = (clone $baseQuery)->where('loan_status', 'completed')
             ->orderBy('id', $sortDirection)->paginate(15, ['*'], 'comp_page')->withQueryString();
 
@@ -574,7 +581,7 @@ class LoanController extends Controller
             'defaultTermMonths', 'defaultInterestRate', 'loanReserveAvailable'
         ));*/
 
-                $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
         $activeMultiplier = $activePolicy ? (int) ($activePolicy->loan_multiplier ?? 3) : 3;
         $defaultTermMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
         $defaultInterestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
@@ -612,7 +619,7 @@ class LoanController extends Controller
         })->toArray();
 
         return view('loans.index', compact(
-            'applications', 'reviewQueue', 'activeLoans', 'overdueLoans', 'completedLoans', 
+            'applications', 'reviewQueue', 'activeLoans', 'overdueLoans', 'completedLoans', 'cancelledLoans',
             'borrowers', 'chamaBorrowersJson',
             'totalLoans', 'pendingApplications', 'reviewCount', 'activeLoansCount', 'overdueLoansCount', 'completedLoansCount',
             'totalDisbursed', 'totalRecovered', 'collectionRate', 'performingLoans', 'nonPerformingLoans', 'totalPenalties',
@@ -2395,7 +2402,7 @@ public function downloadLoansPdf(Request $request)
     public function masterLedgerReport(Request $request)
     {
         Loan::processOverdues();
-        
+
         // 1. COLLECT USER INTERFACE FILTER PARAMETERS
         $search = $request->input('search');
         $status = $request->input('status'); // pending, approved, rejected, active, overdue, completed
@@ -2474,4 +2481,130 @@ public function downloadLoansPdf(Request $request)
             'currency'
         ));
     }
+
+        /**
+     * Cancel a non-disbursed loan or execute an immutable double-entry reversal
+     * for a disbursed loan with zero repayments.
+     */
+    public function reverseLoan(Request $request, $id)
+    {
+        $request->validate([
+            'reversal_reason' => 'required|string|min:10|max:500',
+        ], [
+            'reversal_reason.required' => 'A detailed audit rationale is mandatory to cancel or reverse a loan.',
+            'reversal_reason.min'      => 'Please provide at least 10 characters explaining the reason for this reversal.',
+        ]);
+
+        $loan = Loan::with(['borrower', 'repayments', 'schedules'])->findOrFail($id);
+
+        if (in_array($loan->loan_status, ['reversed', 'cancelled', 'completed'], true) || $loan->application_status === 'cancelled') {
+            return back()->with('error', '⚠️ Operation Aborted: This loan is already closed, cancelled, or reversed.');
+        }
+
+        // Block reversal if repayments have already been posted against this loan
+        $totalRepaid = round((float) $loan->repayments()->where('status', 'completed')->sum('amount'), 2);
+        if ($totalRepaid > 0) {
+            return back()->with('error', '🛑 Reversal Blocked: KES ' . number_format($totalRepaid, 2) . ' in repayments has already been collected against this loan. Reverse the repayment receipts first before voiding the loan.');
+        }
+
+        $isDisbursed = !is_null($loan->disbursed_at) || in_array($loan->loan_status, ['active', 'ongoing', 'overdue'], true);
+        $memberName = $loan->borrower ? $loan->borrower->full_name : 'Member';
+        $reason = trim($request->reversal_reason);
+
+        \DB::transaction(function () use ($loan, $isDisbursed, $memberName, $reason) {
+            $beforeState = $loan->only([
+                'application_status',
+                'loan_status',
+                'amount',
+                'net_disbursed_amount',
+                'balance',
+                'penalty_amount',
+            ]);
+
+            if ($isDisbursed) {
+                $netDisbursed = (float) ($loan->net_disbursed_amount ?? round($loan->amount - $loan->interest_amount, 2));
+
+                // 1. Restore net disbursed cash back into Loan Funding Reserve via immutable credit entry
+                $lastReserveBalance = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+                $newReserveBalance = round($lastReserveBalance + $netDisbursed, 2);
+
+                \DB::table('loan_reserves')->insert([
+                    'loan_id'             => $loan->id,
+                    'repayment_id'        => null,
+                    'type'                => 'loan_reversal',
+                    'transaction_code'    => 'REV-LN-' . str_pad($loan->id, 5, '0', STR_PAD_LEFT),
+                    'description'         => "🔄 LOAN REVERSAL INFLOW: Restored KES " . number_format($netDisbursed, 2) . " (Face Value: KES " . number_format($loan->amount, 2) . ") from voided loan #LN-" . str_pad($loan->id, 5, '0', STR_PAD_LEFT) . " [{$memberName}]. Reason: {$reason}",
+                    'debit'               => 0,
+                    'credit'              => $netDisbursed,
+                    'principal_component' => $netDisbursed,
+                    'interest_component'  => 0,
+                    'fines_component'     => 0,
+                    'balance'             => $newReserveBalance,
+                    'user_id'             => auth()->id() ?? 1,
+                    'created_at'          => now(),
+                    'updated_at'          => now(),
+                ]);
+
+                // 2. Cancel all generated installment schedule rows
+                $loan->schedules()->update(['status' => 'cancelled']);
+
+                // 3. Mark loan as reversed & zero out active liability
+                $loan->update([
+                    'application_status'  => 'reversed',
+                    'loan_status'         => 'reversed',
+                    'balance'             => 0,
+                    'outstanding_balance' => 0,
+                    'penalty_amount'      => 0,
+                    'reviewer_notes'      => trim("[REVERSED] {$reason} | " . ($loan->reviewer_notes ?? '')),
+                ]);
+
+                LoanTimelineService::record(
+                    $loan,
+                    'loan_reversed',
+                    "Disbursed loan reversed & KES " . number_format($netDisbursed, 2) . " returned to Loan Reserve. Reason: {$reason}",
+                    ['net_restored' => $netDisbursed, 'reason' => $reason]
+                );
+            } else {
+                // Pre-disbursement cancellation (no vault cash movement needed)
+                $loan->update([
+                    'application_status'  => 'cancelled',
+                    'loan_status'         => 'cancelled',
+                    'balance'             => 0,
+                    'outstanding_balance' => 0,
+                    'reviewer_notes'      => trim("[CANCELLED] {$reason} | " . ($loan->reviewer_notes ?? '')),
+                ]);
+
+                LoanTimelineService::record(
+                    $loan,
+                    'loan_cancelled',
+                    "Loan application cancelled prior to disbursement. Reason: {$reason}",
+                    ['reason' => $reason]
+                );
+            }
+
+            // 4. Write to centralized audit log stream
+            \App\Services\AuditTrailService::log(
+                'financial',
+                $isDisbursed ? 'loan_reversed' : 'loan_cancelled',
+                ($isDisbursed ? "Reversed disbursed loan #LN-" : "Cancelled loan #LN-") . str_pad($loan->id, 5, '0', STR_PAD_LEFT) . " for [{$memberName}] (KES " . number_format($loan->amount, 2) . "). Reason: {$reason}",
+                $loan,
+                $beforeState,
+                $loan->fresh()->only(['application_status', 'loan_status', 'balance', 'penalty_amount'])
+            );
+
+            // 5. Notify member
+            NotificationService::send(
+                $loan->borrower_id,
+                'loan_reversed',
+                "Loan #LN-" . str_pad($loan->id, 5, '0', STR_PAD_LEFT) . " for KES " . number_format($loan->amount, 2) . " has been cancelled/reversed. Note: {$reason}"
+            );
+        });
+
+        return redirect()
+            ->route('loans.index')
+            ->with('success', $isDisbursed
+                ? '🔄 Disbursed loan reversed cleanly and net funds restored to the Loan Funding Reserve.'
+                : '🛑 Loan application cancelled and logged in the audit trail.');
+    }
+
 }

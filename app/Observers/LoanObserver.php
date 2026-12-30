@@ -35,6 +35,11 @@ class LoanObserver
     public function updated(Loan $loan): void
     {
         if ($loan->isDirty('application_status') || $loan->isDirty('loan_status')) {
+            // Skip duplicate generic log when handled explicitly by LoanController::reverseLoan()
+            if (in_array($loan->loan_status, ['reversed', 'cancelled'], true)) {
+                return;
+            }
+
             $user = Auth::user();
             $memberName = $loan->borrower ? $loan->borrower->firstname . ' ' . $loan->borrower->lastname : 'Chama Borrower';
 

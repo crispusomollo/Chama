@@ -78,25 +78,37 @@
                     </span>
                 </button>
 
-                <!-- Tab 5 -->
+                <!-- Tab 5: Overdue -->
                 <button @click="switchTab('overdue')"
                     :class="tab === 'overdue' ? 'bg-red-600 text-white shadow-xs font-bold' : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200'"
                     class="px-2.5 py-2 rounded-xl transition-all flex items-center gap-1.5 whitespace-nowrap">
                     <span>⚠️ Overdue Loans</span>
                     <span class="bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded-full text-[10px]">
-                        {{ $overdueLoans->count() }}
+                        {{ $overdueLoans->total() }}
                     </span>
                 </button>
 
-                <!-- Tab 6 -->
+                <!-- Tab 6: Cancelled / Reversed -->
+                <button @click="switchTab('cancelled')"
+                    :class="tab === 'cancelled' ? 'bg-slate-900 text-white shadow-xs font-bold' : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200'"
+                    class="px-2.5 py-2 rounded-xl transition-all flex items-center gap-1.5 whitespace-nowrap">
+                    <span>🛑 Cancelled / Reversed</span>
+                    <span class="bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded-full text-[10px]">
+                        {{ $cancelledLoans->total() }}
+                    </span>
+                </button>
+
+
+                <!-- Tab 7: Completed -->
                 <button @click="switchTab('completed')"
                     :class="tab === 'completed' ? 'bg-gray-600 text-white shadow-xs font-bold' : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200'"
                     class="px-2.5 py-2 rounded-xl transition-all flex items-center gap-1.5 whitespace-nowrap">
                     <span>✅ Completed Loans</span>
                     <span class="bg-gray-100 text-gray-700 font-bold px-1.5 py-0.5 rounded-full text-[10px]">
-                        {{ $completedLoans->count() }}
+                        {{ $completedLoans->total() }}
                     </span>
                 </button>
+
 
             </div>
 
@@ -523,12 +535,13 @@
                             <tr 
                                 @click="selectedReview = {
                                     id: '{{ $loan->id }}',
-                                    name: '{{ $loan->borrower->full_name ?? 'Unknown Member' }}',
+                                    name: '{{ addslashes($loan->borrower->full_name ?? 'Unknown Member') }}',
                                     amount: '{{ number_format($loan->amount, 2) }}',
                                     score: '{{ $loan->credit_score }}',
                                     outcome: '{{ $loan->application_status }}',
                                     notes: '{{ addslashes($loan->reviewer_notes ?? 'No process comments logged.') }}',
-                                    disburse_url: '{{ route('loans.disburse', $loan->id) }}'
+                                    disburse_url: '{{ route('loans.disburse', $loan->id) }}',
+                                    reverse_url: '{{ route('loans.reverse', $loan->id) }}'
                                 }"
                                 :class="selectedReview && selectedReview.id == '{{ $loan->id }}' ? 'bg-blue-50/50 font-semibold border-l-4 border-indigo-600' : 'hover:bg-gray-50/50 cursor-pointer'"
                                 class="transition-all {{ $loan->application_status === 'rejected' ? 'bg-red-50/10' : '' }}"
@@ -635,6 +648,23 @@
                     </form>
                 </template>
 
+                                @hasanyrole('admin|treasurer')
+                    <template x-if="selectedReview && selectedReview.outcome === 'approved'">
+                        <button type="button"
+                                @click="$dispatch('open-loan-reversal', {
+                                    id: selectedReview.id,
+                                    name: selectedReview.name,
+                                    amount: selectedReview.amount,
+                                    url: selectedReview.reverse_url,
+                                    isDisbursed: false
+                                })"
+                                class="w-full mt-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold p-2 rounded-lg text-center transition text-xs">
+                            🛑 Cancel Approved Loan
+                        </button>
+                    </template>
+                @endhasanyrole
+
+
                 </div>
 
             </div> <!-- Closes Live Dynamic Disbursement Dossier Panel Div -->
@@ -673,20 +703,22 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             @forelse($activeLoans as $loan)
-                            <tr 
+                                                        <tr 
                                 @click="selectedActive = {
                                     id: '{{ $loan->id }}',
-                                    name: '{{ $loan->borrower->full_name }}',
+                                    name: '{{ addslashes($loan->borrower->full_name) }}',
                                     principal: '{{ number_format($loan->amount, 2) }}',
                                     net_disbursed: '{{ number_format($loan->net_disbursed_amount ?? $loan->amount, 2) }}',
                                     total_payable: '{{ number_format($loan->total_payable, 2) }}',
                                     repaid: '{{ number_format($loan->totalRepaid(), 2) }}',
+                                    raw_repaid: {{ (float) $loan->totalRepaid() }},
                                     balance: '{{ number_format($loan->balance, 2) }}',
                                     due_date: '{{ \Carbon\Carbon::parse($loan->due_date)->format('d M Y') }}',
                                     rate: '{{ $loan->total_payable > 0 ? round(($loan->totalRepaid() / $loan->total_payable) * 100, 1) : 0 }}',
                                     repay_url: '{{ route('repayments.create', ['loan_id' => $loan->id]) }}',
                                     statement_url: '{{ route('repayments.show', $loan->id) }}',
-                                    schedule_url: '{{ route('loans.schedule_view', $loan->id) }}'
+                                    schedule_url: '{{ route('loans.schedule_view', $loan->id) }}',
+                                    reverse_url: '{{ route('loans.reverse', $loan->id) }}'
                                 }"
                                 :class="selectedActive && selectedActive.id == '{{ $loan->id }}' ? 'bg-blue-50/50 font-semibold border-l-4 border-green-600' : 'hover:bg-gray-50/50 cursor-pointer'"
                                 class="transition-all"
@@ -785,6 +817,23 @@
                         <a :href="selectedActive ? selectedActive.repay_url : '#'" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold p-2.5 rounded-lg text-center transition shadow-3xs flex items-center justify-center gap-1.5">
                             💵 Collect / Record Loan Repayment
                         </a>
+
+                                                @hasanyrole('admin|treasurer')
+                            <template x-if="selectedActive && selectedActive.raw_repaid <= 0">
+                                <button type="button"
+                                        @click="$dispatch('open-loan-reversal', {
+                                            id: selectedActive.id,
+                                            name: selectedActive.name,
+                                            amount: selectedActive.net_disbursed,
+                                            url: selectedActive.reverse_url,
+                                            isDisbursed: true
+                                        })"
+                                        class="w-full bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold p-2 rounded-lg text-center transition text-xs">
+                                    🛑 Reverse Disbursed Loan (Wrong Entry)
+                                </button>
+                            </template>
+                        @endhasanyrole
+
                     </div>
 
                 </div>
@@ -939,6 +988,163 @@
         </div> <!-- Closes Live Dynamic Overdue Ledger File Dossier Panel Div -->
     </div> <!-- Closes Right Column Overdue Side-Panel Div -->
 </div> <!-- Closes Stage 4 Overdue Loans Split Workspace Master Div -->
+
+
+
+            <!-- ========================================== -->
+            <!-- 🛑 STAGE 4B: CANCELLED & REVERSED LOANS SPLIT WORKSPACE -->
+            <!-- ========================================== -->
+            <div x-show="tab === 'cancelled'"
+                 x-cloak
+                 x-data="{ selectedCancelled: null }"
+                 class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">
+
+                <!-- LEFT COLUMN: CANCELLED / REVERSED LIST (2/3 space) -->
+                <div class="lg:col-span-2 bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
+                    <div class="p-4 bg-rose-50/40 border-b flex justify-between items-center">
+                        <div>
+                            <h3 class="font-bold text-rose-800 text-sm">Cancelled &amp; Reversed Loans Directory</h3>
+                            <p class="text-[11px] text-gray-500 mt-0.5">Click any voided loan row below to inspect its reversal audit trail and full dossier.</p>
+                        </div>
+                        <span class="bg-rose-100 text-rose-700 text-[10px] font-bold px-2.5 py-1 rounded-full border border-rose-200">
+                            {{ $cancelledLoans->total() }} Voided
+                        </span>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs">
+                            <thead class="bg-gray-100/50 text-gray-600 border-b">
+                                <tr>
+                                    <th class="px-4 py-3 text-left">Loan Ref</th>
+                                    <th class="px-4 py-3 text-left">Member Name</th>
+                                    <th class="px-4 py-3 text-left">Face Value</th>
+                                    <th class="px-4 py-3 text-left">Voided Date</th>
+                                    <th class="px-4 py-3 text-right">Audit Status</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                                                @forelse($cancelledLoans as $loan)
+                                    @php
+                                        $latestVoidLog = $loan->histories()
+                                            ->with('user')
+                                            ->whereIn('event', ['loan_reversed', 'loan_cancelled'])
+                                            ->latest()
+                                            ->first();
+                                        $voidedByName = $latestVoidLog?->user?->name ?? 'System Officer';
+                                    @endphp
+                                    <tr
+                                        @click="selectedCancelled = {
+                                            id: '{{ $loan->id }}',
+                                            ref: '#LN-{{ str_pad($loan->id, 5, '0', STR_PAD_LEFT) }}',
+                                            name: '{{ addslashes($loan->borrower->full_name ?? 'Unknown Member') }}',
+                                            principal: '{{ number_format($loan->amount, 2) }}',
+                                            net_disbursed: '{{ number_format($loan->net_disbursed_amount ?? ($loan->amount - $loan->interest_amount), 2) }}',
+                                            status: '{{ strtoupper($loan->loan_status) }}',
+                                            was_disbursed: {{ !is_null($loan->disbursed_at) ? 'true' : 'false' }},
+                                            voided_by: '{{ addslashes($voidedByName) }}',
+                                            voided_at: '{{ \Carbon\Carbon::parse($latestVoidLog?->created_at ?? $loan->updated_at)->format('d M Y H:i') }}',
+                                            reason: '{{ addslashes($latestVoidLog->description ?? 'Voided and logged in central audit trail.') }}',
+                                            details_url: '{{ route('loans.show', $loan->id) }}'
+                                        }"
+                                        :class="selectedCancelled && selectedCancelled.id == '{{ $loan->id }}' ? 'bg-red-50/50 font-semibold border-l-4 border-red-700' : 'hover:bg-gray-50/50 cursor-pointer'"
+                                        class="transition-all"
+                                    >
+
+                                        <td class="px-4 py-3.5 font-mono font-bold text-gray-500">
+                                            #LN-{{ str_pad($loan->id, 5, '0', STR_PAD_LEFT) }}
+                                        </td>
+                                        <td class="px-4 py-3.5 text-gray-800 font-medium">
+                                            {{ $loan->borrower->full_name ?? 'Unknown Member' }}
+                                        </td>
+                                        <td class="px-4 py-3.5 text-gray-600 font-semibold">
+                                            KES {{ number_format($loan->amount, 2) }}
+                                        </td>
+                                        <td class="px-4 py-3.5 text-gray-500 font-mono">
+                                            {{ \Carbon\Carbon::parse($loan->updated_at)->format('d M Y') }}
+                                        </td>
+                                        <td class="px-4 py-3.5 text-right">
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-rose-100 text-rose-700 border border-rose-200">
+                                                {{ strtoupper($loan->loan_status) }}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="5" class="px-4 py-8 text-center text-gray-400 italic">
+                                            No cancelled or reversed loans recorded.
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @if($cancelledLoans->hasPages())
+                        <div class="p-3 border-t bg-gray-50/50 text-xs">{{ $cancelledLoans->links() }}</div>
+                    @endif
+                </div>
+
+                <!-- RIGHT COLUMN: VOIDED AUDIT DOSSIER SIDE-PANEL (1/3 space) -->
+                <div class="lg:col-span-1">
+                    <div x-show="!selectedCancelled" class="bg-gray-50 border border-dashed border-gray-300 rounded-xl p-8 text-center text-gray-400 text-xs">
+                        <span class="text-2xl block mb-2">🛑</span>
+                        <strong>No Voided Loan Selected</strong>
+                        <p class="mt-1 text-[11px] leading-normal text-gray-400">Click on any row in the cancelled/reversed table on the left to inspect its audit rationale and reserve restoration details.</p>
+                    </div>
+
+                    <div x-show="selectedCancelled" x-cloak class="bg-white rounded-xl shadow border border-rose-100 overflow-hidden space-y-4 p-5 animate-fadeIn">
+                        <div class="border-b pb-3 flex justify-between items-start">
+                            <div>
+                                <h4 class="font-bold text-gray-800 text-sm" x-text="selectedCancelled ? selectedCancelled.name : ''"></h4>
+                                <p class="text-[10px] text-rose-600 font-bold uppercase mt-0.5 tracking-wider" x-text="selectedCancelled ? selectedCancelled.ref + ' • ' + selectedCancelled.status : ''"></p>
+                            </div>
+                            <button @click="selectedCancelled = null" class="text-gray-400 hover:text-gray-600 font-bold text-base leading-none">&times;</button>
+                        </div>
+
+                                                <div class="space-y-2.5 text-xs border-b pb-4">
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">Original Face Value:</span>
+                                <span class="font-semibold text-gray-700" x-text="selectedCancelled ? 'KES ' + selectedCancelled.principal : ''"></span>
+                            </div>
+                            <template x-if="selectedCancelled && selectedCancelled.was_disbursed">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">Net Cash Restored to Reserve:</span>
+                                    <span class="font-bold text-emerald-700" x-text="'KES ' + selectedCancelled.net_disbursed"></span>
+                                </div>
+                            </template>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">Remaining Liability:</span>
+                                <span class="font-black text-gray-500">KES 0.00</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400" x-text="selectedCancelled && selectedCancelled.status === 'REVERSED' ? 'Reversed By:' : 'Cancelled By:'"></span>
+                                <span class="font-bold text-gray-800" x-text="selectedCancelled ? '👤 ' + selectedCancelled.voided_by : ''"></span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-gray-400">Voided Timestamp:</span>
+                                <span class="font-mono text-gray-700" x-text="selectedCancelled ? selectedCancelled.voided_at : ''"></span>
+                            </div>
+                        </div>
+
+
+                        <div class="space-y-1.5 text-xs">
+                            <span class="text-gray-400 block font-medium">Audit Trail &amp; Reversal Memo:</span>
+                            <div class="bg-rose-50/50 border border-rose-100 rounded-lg p-3 text-gray-700 italic leading-normal text-[11px]"
+                                 x-text="selectedCancelled ? selectedCancelled.reason : ''"></div>
+                        </div>
+
+                        <div class="pt-1 text-xs">
+                            <a :href="selectedCancelled ? selectedCancelled.details_url : '#'"
+                               class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold p-2.5 rounded-lg text-center transition block">
+                                📂 Open Full Loan Audit File
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+
 
 
 <!-- COMPLETED LEDGERS -->
@@ -1161,6 +1367,69 @@
 
     </div>
 </div>
+
+
+{{-- SHARED LOAN REVERSAL / CANCELLATION MODAL --}}
+@hasanyrole('admin|treasurer')
+<div x-data="{ open: false, target: null, submitting: false }"
+     @open-loan-reversal.window="target = $event.detail; open = true; submitting = false"
+     x-show="open"
+     x-cloak
+     x-transition.opacity
+     class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center bg-black/50 backdrop-blur-2xs p-4">
+
+    <div @click.away="open = false"
+         class="bg-white rounded-2xl border border-gray-100 shadow-2xl w-full max-w-md overflow-hidden text-left font-sans">
+
+        <div class="p-4 bg-slate-900 text-white flex justify-between items-center font-bold text-xs uppercase tracking-wider">
+            <span x-text="target && target.isDisbursed ? '🛑 Initiate Disbursed Loan Reversal' : '🛑 Cancel Pre-Disbursement Loan'"></span>
+            <button type="button" @click="open = false" class="text-slate-400 hover:text-white font-bold text-base leading-none">&times;</button>
+        </div>
+
+        <form :action="target ? target.url : '#'" method="POST" @submit="submitting = true" class="p-5 space-y-4">
+            @csrf
+
+            <div class="bg-gray-50 border border-gray-200 p-3 rounded-xl text-[11px] text-gray-600 space-y-1">
+                <div><strong class="text-gray-400">Loan ID:</strong> <span x-text="target ? '#LN-' + String(target.id).padStart(5, '0') : ''"></span></div>
+                <div><strong class="text-gray-400">Member Profile:</strong> <span x-text="target ? target.name : ''"></span></div>
+                <div>
+                    <strong class="text-gray-400" x-text="target && target.isDisbursed ? 'Net Cash Restored to Reserve:' : 'Approved Allocation:'"></strong>
+                    <span class="font-bold text-gray-800" x-text="target ? 'KES ' + target.amount : ''"></span>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1">
+                    Mandatory Reversal Rationale *
+                </label>
+                <textarea name="reversal_reason"
+                          rows="3"
+                          required
+                          minlength="10"
+                          placeholder="Type the specific reason why this loan is being cancelled or reversed..."
+                          class="w-full text-xs p-2.5 border border-red-200 bg-red-50/10 rounded-lg focus:ring-1 focus:ring-red-500 font-medium"></textarea>
+            </div>
+
+            <div class="bg-red-50 border border-red-100 p-3 rounded-xl flex items-start gap-2 text-red-900 leading-normal text-[11px]">
+                <span>⚠️</span>
+                <div>
+                    <strong>Immutable Audit Notice:</strong> This action voids the loan, cancels any unpaid installment schedules, restores disbursed cash to the Loan Funding Reserve (if disbursed), and logs a permanent audit entry.
+                </div>
+            </div>
+
+            <div class="pt-2 flex justify-end gap-2 text-xs font-bold">
+                <button type="button" @click="open = false" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-600 transition">
+                    Cancel
+                </button>
+                <button type="submit" :disabled="submitting" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-2xs transition">
+                    <span x-text="submitting ? 'Reversing...' : '💾 Post Reversal'"></span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+@endhasanyrole
+
 
 
 <!-- Safe Data Injection Asset outside Alpine markup space boundaries -->

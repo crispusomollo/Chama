@@ -232,22 +232,26 @@
 
                     {{-- OUTSTANDING RUNNING REMAINING RISK BALANCE --}}
                     <td class="p-3.5 text-xs font-black">
-                        {{-- 🔥 FIXED: Displays a normal gray zero for rejected loans instead of an alarming red text --}}
-                        @if($loan->application_status === 'rejected' || $loan->loan_status === 'rejected')
+                        {{-- Displays a normal gray zero for rejected loans instead of an alarming red text --}}
+                        @if(in_array($loan->application_status, ['rejected', 'reversed', 'cancelled'], true) || in_array($loan->loan_status, ['rejected', 'reversed', 'cancelled'], true))
                             <span class="text-gray-400">KES 0.00</span>
                         @else
                             <span class="{{ $loan->balance > 0 ? 'text-red-600' : 'text-emerald-600' }}">
                                 KES {{ number_format($loan->balance, 2) }}
                             </span>
                         @endif
+
                     </td>
 
                     {{-- COLOR CODED LIFECYCLE BADGES --}}
                     <td class="p-3.5">
-                        {{-- 🔥 FIXED: Explicit check sets rejected items to an absolute neutral slate-gray state badge --}}
                         @if($loan->application_status === 'rejected' || $loan->loan_status === 'rejected')
                             <span class="bg-gray-100 text-gray-700 border border-gray-300 px-2.5 py-0.5 rounded-full text-[9px] font-black tracking-wider">
                                 REJECTED
+                            </span>
+                        @elseif(in_array($loan->loan_status, ['reversed', 'cancelled'], true) || in_array($loan->application_status, ['reversed', 'cancelled'], true))
+                            <span class="bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full text-[9px] font-black tracking-wider">
+                                {{ strtoupper($loan->loan_status) }}
                             </span>
                         @elseif($loan->loan_status === 'completed')
                             <span class="bg-green-50 text-green-700 border border-green-200 px-2.5 py-0.5 rounded-full text-[9px] font-black tracking-wider">

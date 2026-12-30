@@ -173,7 +173,9 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/loans/{id}/approve', [LoanController::class, 'approve'])->name('loans.approve');
     Route::patch('/loans/{id}/reject', [LoanController::class, 'reject'])->name('loans.reject');
     Route::patch('/loans/{id}/disburse', [LoanController::class, 'disburse'])->name('loans.disburse');
-        
+    Route::post('/loans/{id}/reverse', [LoanController::class, 'reverseLoan'])->name('loans.reverse')->middleware('role:admin|treasurer');
+
+    
     // 🚀 FIXED: Enforce middleware layers globally across the baseline Resource generator block
     Route::resource('loans', LoanController::class)->middleware(['role:admin|treasurer', 'block.inactive.member']);
 
