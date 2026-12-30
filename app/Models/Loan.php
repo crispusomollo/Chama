@@ -726,7 +726,8 @@ class Loan extends Model
         }
     }*/
 
-    public function applyPenalty()
+
+    /*public function applyPenalty()
     {
         if (!$this->due_date || $this->balance <= 0) {
             return;
@@ -780,7 +781,133 @@ class Loan extends Model
             "Overdue Penalty Applied (Month #{$overdueMonthsElapsed} @ {$penaltyRate}% of Principal): +KES " . number_format($additionalPenalty, 2),
             ['penalty' => $additionalPenalty, 'months_elapsed' => $overdueMonthsElapsed]
         );
+    }*/
+
+    /*public function applyPenalty()
+    {
+        if (!$this->due_date || $this->balance <= 0) {
+            return;
+        }
+
+        $dueDate = \Carbon\Carbon::parse($this->due_date)->startOfDay();
+        $today = \Carbon\Carbon::today();
+
+        if ($today->lte($dueDate)) {
+            return;
+        }
+
+        $rule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $graceDays = $rule ? (int) ($rule->grace_days ?? 0) : 0;
+
+        if ($today->lte($dueDate->copy()->addDays($graceDays))) {
+            return;
+        }
+
+        // Month 1 overdue starts immediately after due_date + grace_days; every 30 days adds another month
+        $daysOverdue = $dueDate->copy()->addDays($graceDays)->diffInDays($today);
+        $overdueMonthsElapsed = (int) floor($daysOverdue / 30) + 1;
+
+        $alreadyAppliedMonths = (int) ($this->penalty_months_applied ?? 0);
+        $monthsToCharge = $overdueMonthsElapsed - $alreadyAppliedMonths;
+
+        if ($monthsToCharge <= 0) {
+            if ($this->loan_status !== 'overdue') {
+                $this->update(['loan_status' => 'overdue']);
+            }
+            return;
+        }
+
+        $penaltyRate = $rule ? (float) ($rule->overdue_penalty_rate ?? 8.0) : 8.0;
+        $runningBalance = (float) $this->balance;
+        $additionalPenalty = 0.0;
+
+        // Apply penalty against the outstanding balance for each elapsed overdue month
+        for ($m = 0; $m < $monthsToCharge; $m++) {
+            $monthCharge = round(($runningBalance * $penaltyRate) / 100, 2);
+            $additionalPenalty = round($additionalPenalty + $monthCharge, 2);
+            $runningBalance = round($runningBalance + $monthCharge, 2);
+        }
+
+        $this->update([
+            'loan_status'            => 'overdue',
+            'penalty_amount'         => round(($this->penalty_amount ?? 0) + $additionalPenalty, 2),
+            'penalty_applied'        => true,
+            'penalty_months_applied' => $overdueMonthsElapsed,
+            'balance'                => $runningBalance,
+            'outstanding_balance'    => $runningBalance,
+        ]);
+
+        LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            "Overdue Penalty Applied (Month #{$overdueMonthsElapsed} @ {$penaltyRate}% of Outstanding Balance): +KES " . number_format($additionalPenalty, 2),
+            ['penalty' => $additionalPenalty, 'months_elapsed' => $overdueMonthsElapsed]
+        );
+    }*/
+
+    public function applyPenalty()
+    {
+        if (!$this->due_date || $this->balance <= 0) {
+            return;
+        }
+
+        $dueDate = \Carbon\Carbon::parse($this->due_date)->startOfDay();
+        $today = \Carbon\Carbon::today();
+
+        if ($today->lte($dueDate)) {
+            return;
+        }
+
+        $rule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $graceDays = $rule ? (int) ($rule->grace_days ?? 0) : 0;
+
+        if ($today->lte($dueDate->copy()->addDays($graceDays))) {
+            return;
+        }
+
+        // Month 1 overdue starts immediately after due_date + grace_days; every 30 days adds another month
+        $daysOverdue = $dueDate->copy()->addDays($graceDays)->diffInDays($today);
+        $overdueMonthsElapsed = (int) floor($daysOverdue / 30) + 1;
+
+        $alreadyAppliedMonths = (int) ($this->penalty_months_applied ?? 0);
+        $monthsToCharge = $overdueMonthsElapsed - $alreadyAppliedMonths;
+
+        if ($monthsToCharge <= 0) {
+            if ($this->loan_status !== 'overdue') {
+                $this->update(['loan_status' => 'overdue']);
+            }
+            return;
+        }
+
+        $penaltyRate = $rule ? (float) ($rule->overdue_penalty_rate ?? 8.0) : 8.0;
+        $runningBalance = (float) $this->balance;
+        $additionalPenalty = 0.0;
+
+        // Apply overdue rate against the outstanding balance for each elapsed overdue month
+        for ($m = 0; $m < $monthsToCharge; $m++) {
+            $monthCharge = round(($runningBalance * $penaltyRate) / 100, 2);
+            $additionalPenalty = round($additionalPenalty + $monthCharge, 2);
+            $runningBalance = round($runningBalance + $monthCharge, 2);
+        }
+
+        $this->update([
+            'loan_status'            => 'overdue',
+            'penalty_amount'         => round(($this->penalty_amount ?? 0) + $additionalPenalty, 2),
+            'penalty_applied'        => true,
+            'penalty_months_applied' => $overdueMonthsElapsed,
+            'balance'                => $runningBalance,
+            'outstanding_balance'    => $runningBalance,
+        ]);
+
+        LoanTimelineService::record(
+            $this,
+            'loan_overdue',
+            "Overdue Penalty Applied (Month #{$overdueMonthsElapsed} @ {$penaltyRate}% of Outstanding Balance): +KES " . number_format($additionalPenalty, 2),
+            ['penalty' => $additionalPenalty, 'months_elapsed' => $overdueMonthsElapsed]
+        );
     }
+
+
 
     public static function processOverdues()
     {

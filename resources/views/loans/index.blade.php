@@ -192,11 +192,12 @@
                     </div>
                 </div>
 
-                <!-- 🚨 NEW ADOPTED WORKSPACE: THE REAL-TIME ELIGIBILITY CALCULATION NOTIFICATION CARD -->
+                <!-- 💡 SYSTEM CREDIT QUALIFICATION LIMIT BANNER -->
                 <div id="eligibilityLimitBannerCard" class="p-3.5 bg-blue-50 border border-blue-100 text-blue-900 rounded-xl text-[11px] leading-relaxed hidden transition">
                     <span class="font-black uppercase tracking-wider text-blue-700 block mb-0.5">💡 System Credit Qualification Limit</span>
-                    This profile holds a maximum eligible borrowing capacity of <strong class="font-mono text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded text-xs font-black" id="eligibilityLimitSpanText">KES 0.00</strong> based on their net accumulated shares savings portfolio weight scaled against the active group **3x loan multiplier rule**.
+                    This profile holds a maximum eligible borrowing capacity of <strong class="font-mono text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded text-xs font-black" id="eligibilityLimitSpanText">KES 0.00</strong> based on their net accumulated shares savings portfolio weight scaled against the active group <strong>{{ $activeMultiplier ?? 3 }}x loan multiplier rule</strong>.
                 </div>
+
 
                 <!-- 🚨 NEW: INSTANT FRONTEND ACTIVE RUNNING LOAN PROTECTION BANNER -->
                 <div id="activeLoanLiabilityRiskBanner" class="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-[11px] leading-relaxed hidden transition animate-fadeIn">
@@ -256,7 +257,7 @@
                     <div class="space-y-3 text-xs">
                         <div class="flex items-start gap-2.5 text-gray-600">
                             <span class="text-green-500 font-bold">✔</span>
-                            <p><strong>Minimum Savings:</strong> Requested amount must be within 3x total share accumulation ledger balance.</p>
+                            <p><strong>Minimum Savings:</strong> Requested amount must be within {{ $activeMultiplier ?? 3 }}x total share accumulation ledger balance.</p>
                         </div>
                         <div class="flex items-start gap-2.5 text-gray-600">
                             <span class="text-green-500 font-bold">✔</span>
@@ -264,9 +265,10 @@
                         </div>
                         <div class="flex items-start gap-2.5 text-gray-600">
                             <span class="text-green-500 font-bold">✔</span>
-                            <p><strong>Probation Period:</strong> Must have successfully fulfilled a minimum of 3 consecutive monthly contributions.</p>
+                            <p><strong>Probation Period:</strong> Must have successfully fulfilled a minimum of {{ $minProbationMonths ?? 3 }} paid monthly contributions.</p>
                         </div>
                     </div>
+
                     
                     <div class="bg-blue-50/50 border border-blue-100 rounded-xl p-3 text-[11px] text-blue-700 leading-relaxed">
                         💡 <strong>Scoring Notice:</strong> The system automatically queries history files on click to output recommendations instantly.
@@ -902,13 +904,14 @@
                     <span class="font-semibold text-green-600" x-text="selectedOverdue ? 'KES ' + selectedOverdue.total_repaid : ''"></span>
                 </div>
                 <div class="flex justify-between border-t pt-2 mt-1">
-                    <span class="text-gray-500 font-medium">Principal Outstanding Arrears:</span>
+                    <span class="text-gray-500 font-medium">Total Balance Due (Incl. Fines):</span>
                     <span class="font-bold text-red-600 text-sm" x-text="selectedOverdue ? 'KES ' + selectedOverdue.balance : ''"></span>
                 </div>
                 <div class="flex justify-between">
                     <span class="text-gray-500 font-medium">Accrued Fine Penalties:</span>
                     <span class="font-bold text-orange-600 text-sm" x-text="selectedOverdue ? 'KES ' + selectedOverdue.penalties : ''"></span>
                 </div>
+
             </div>
 
             <!-- EMERGENCY COLLECTIONS QUICK ACTION PANEL HUB -->
@@ -938,8 +941,8 @@
 </div> <!-- Closes Stage 4 Overdue Loans Split Workspace Master Div -->
 
 
-            <!-- COMPLETED LEDGERS -->
-            <!-- ========================================== -->
+<!-- COMPLETED LEDGERS -->
+<!-- ========================================== -->
 <!-- ✅ STAGE 5: COMPLETED LOANS PORTFOLIO SPLIT WORKSPACE -->
 <!-- ========================================== -->
 <div x-show="tab === 'completed'" x-cloak x-data="{ selectedCompleted: null }" class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-4">

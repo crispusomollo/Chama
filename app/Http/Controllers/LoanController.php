@@ -518,7 +518,7 @@ class LoanController extends Controller
 
         // 🚀 REFACTORED FOR DYNAMIC FRONT-END LIMIT VETTING
         // Fetch all active borrowers from the database registry
-        $borrowers = Borrower::orderBy('firstname')->get();
+        /*$borrowers = Borrower::orderBy('firstname')->get();
 
         // Compile a high-performance memory-safe array map for Alpine.js tracking
         $chamaBorrowersJson = $borrowers->map(function($b) {
@@ -549,9 +549,18 @@ class LoanController extends Controller
             ];
         })->toArray();
 
+        /*
         $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
         $defaultTermMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
         $defaultInterestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+        $loanReserveAvailable = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+        *
+
+        $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $activeMultiplier = $activePolicy ? (int) ($activePolicy->loan_multiplier ?? 3) : 3;
+        $defaultTermMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
+        $defaultInterestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+        $minProbationMonths = (int) \App\Services\SettingService::get('scoring_min_contributions_threshold', 3);
         $loanReserveAvailable = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
 
         return view('loans.index', compact(
@@ -563,8 +572,55 @@ class LoanController extends Controller
             'amount30', 'amount60', 'amount90', 'amount90plus', 'applicationsTrend', 'disbursementsTrend', 'repaymentsTrend',
             'topBorrowers', 'largestOutstanding', 'upcomingDueLoans', 'recentRepayments',
             'defaultTermMonths', 'defaultInterestRate', 'loanReserveAvailable'
-        ));
+        ));*/
 
+                $activePolicy = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
+        $activeMultiplier = $activePolicy ? (int) ($activePolicy->loan_multiplier ?? 3) : 3;
+        $defaultTermMonths = $activePolicy ? (int) ($activePolicy->max_repayment_months ?? 1) : 1;
+        $defaultInterestRate = $activePolicy ? (float) ($activePolicy->interest_rate ?? 8.0) : 8.0;
+        $minProbationMonths = (int) \App\Services\SettingService::get('scoring_min_contributions_threshold', 3);
+        $loanReserveAvailable = round(\DB::table('loan_reserves')->sum('credit') - \DB::table('loan_reserves')->sum('debit'), 2);
+
+        // Fetch all active borrowers from the database registry
+        $borrowers = Borrower::orderBy('firstname')->get();
+
+        // Compile a high-performance memory-safe array map for Alpine.js tracking
+        $chamaBorrowersJson = $borrowers->map(function($b) use ($activeMultiplier) {
+            $netSavings = \DB::table('share_ledgers')
+                ->where('borrower_id', $b->id)
+                ->sum('credit') 
+                - \DB::table('share_ledgers')
+                ->where('borrower_id', $b->id)
+                ->sum('debit');
+            
+            // Apply the active policy borrowing multiplier cap limit
+            $maxAllowedBorrowingLimit = max(0, round($netSavings * $activeMultiplier, 2));
+
+            $hasActiveLoanLiability = \DB::table('loans')
+                ->where('borrower_id', $b->id)
+                ->whereIn('loan_status', ['active', 'ongoing', 'overdue'])
+                ->exists();
+
+            return [
+                'id'              => $b->id, 
+                'name'            => (string) ($b->firstname . ' ' . $b->lastname), 
+                'phone'           => (string) ($b->contact_no ?? ''),
+                'borrower_status' => strtolower($b->borrower_status ?? 'active'),
+                'max_limit'       => $maxAllowedBorrowingLimit,
+                'has_active_loan' => $hasActiveLoanLiability,
+            ];
+        })->toArray();
+
+        return view('loans.index', compact(
+            'applications', 'reviewQueue', 'activeLoans', 'overdueLoans', 'completedLoans', 
+            'borrowers', 'chamaBorrowersJson',
+            'totalLoans', 'pendingApplications', 'reviewCount', 'activeLoansCount', 'overdueLoansCount', 'completedLoansCount',
+            'totalDisbursed', 'totalRecovered', 'collectionRate', 'performingLoans', 'nonPerformingLoans', 'totalPenalties',
+            'totalPortfolio', 'portfolioValue', 'totalOutstanding', 'currentLoans', 'days30', 'days60', 'days90', 'days90plus',
+            'amount30', 'amount60', 'amount90', 'amount90plus', 'applicationsTrend', 'disbursementsTrend', 'repaymentsTrend',
+            'topBorrowers', 'largestOutstanding', 'upcomingDueLoans', 'recentRepayments',
+            'defaultTermMonths', 'defaultInterestRate', 'loanReserveAvailable', 'activeMultiplier', 'minProbationMonths'
+        ));
 
     }
 
@@ -1685,6 +1741,8 @@ class LoanController extends Controller
         }
         
         $principal = $request->approved_amount;
+        $interestRate = (float) $request->interest_rate;
+        $durationMonths = max(1, (int) $request->duration_months);
         $oldAmount = (float)$loan->amount;
         $newAmount = (float)$principal;
 
@@ -1706,11 +1764,17 @@ class LoanController extends Controller
             ]);*/
         }
 
-        $interestAmount = ($principal * $request->interest_rate) / 100;
-        $totalPayable = $principal + $interestAmount;
-        $monthlyInstallment = $totalPayable / $request->duration_months;
+        //$interestAmount = ($principal * $request->interest_rate) / 100;
+        //$totalPayable = $principal + $interestAmount;
+        //$monthlyInstallment = $totalPayable / $request->duration_months;
 
-        $loan->update([
+        // Upfront interest deduction model: interest deducted upfront, face value = total payable
+        $interestAmount = round(($principal * $interestRate) / 100, 2);
+        $netDisbursed = round($principal - $interestAmount, 2);
+        $totalPayable = $principal;
+        $monthlyInstallment = round($totalPayable / $durationMonths, 2);
+
+        /*$loan->update([
             'approved_amount'     => $principal,
             'amount'              => $principal,
             'principal_amount'    => $principal,
@@ -1720,6 +1784,19 @@ class LoanController extends Controller
             'total_payable'       => $totalPayable,
             'monthly_installment' => $monthlyInstallment,
             'balance'             => $totalPayable,
+        ]);*/
+
+        $loan->update([
+            'approved_amount'      => $principal,
+            'net_disbursed_amount' => $netDisbursed,
+            'amount'               => $principal,
+            'principal_amount'     => $principal,
+            'interest_rate'        => $interestRate,
+            'interest_amount'      => $interestAmount,
+            'duration_months'      => $durationMonths,
+            'total_payable'        => $totalPayable,
+            'monthly_installment'  => $monthlyInstallment,
+            'balance'              => $totalPayable,
         ]);
 
         \App\Services\LoanTimelineService::record(
@@ -1908,6 +1985,8 @@ class LoanController extends Controller
     */
     public function listRegister(Request $request)
     {
+        Loan::processOverdues();
+
         $query = \App\Models\Loan::with('borrower');
 
         if ($request->has('search') && $request->search != '') {
@@ -1955,6 +2034,8 @@ class LoanController extends Controller
  */
 public function arrearsDesk(Request $request)
 {
+    Loan::processOverdues();
+
     // Eager load borrower profiles to avoid performance lag
     $query = \App\Models\Loan::with('borrower')
         ->where('application_status', 'approved')
@@ -1992,6 +2073,8 @@ public function arrearsDesk(Request $request)
  */
 public function repaymentsDesk(Request $request)
 {
+    Loan::processOverdues();
+
     $search = $request->input('search');
 
     /*
@@ -2311,6 +2394,8 @@ public function downloadLoansPdf(Request $request)
      */
     public function masterLedgerReport(Request $request)
     {
+        Loan::processOverdues();
+        
         // 1. COLLECT USER INTERFACE FILTER PARAMETERS
         $search = $request->input('search');
         $status = $request->input('status'); // pending, approved, rejected, active, overdue, completed
