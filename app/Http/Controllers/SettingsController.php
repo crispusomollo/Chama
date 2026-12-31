@@ -199,9 +199,9 @@ class SettingsController extends Controller
 
 
 
-    /**
+    /*
      * Download a raw backup snapshot copy of the SQLite database.
-     */
+     *
     public function downloadBackup()
     {
         $dbPath = database_path('database.sqlite');
@@ -221,7 +221,53 @@ class SettingsController extends Controller
         );
 
         return response()->download($dbPath, $fileName);
+    }*/
+
+    /**
+     * Download a clean, WAL-checkpointed backup snapshot copy of the SQLite database.
+     */
+    public function downloadBackup()
+    {
+        $dbPath = database_path('database.sqlite');
+
+        if (!File::exists($dbPath)) {
+            return redirect()->back()->with('error', 'Database storage file could not be located.');
+        }
+
+        // 1. Flush all pending WAL frames into the main database file so the snapshot is 100% self-contained
+        try {
+            DB::statement('PRAGMA wal_checkpoint(TRUNCATE);');
+        } catch (\Throwable $e) {
+            // Continue safely if journal mode is DELETE
+        }
+
+        // 2. Create an isolated, verified temp copy for streaming so live writes never collide with the download
+        $tempDir = storage_path('app/temp_backups');
+        if (!File::isDirectory($tempDir)) {
+            File::makeDirectory($tempDir, 0755, true);
+        }
+
+        $fileName = 'Chama_Database_Backup_' . now()->format('Y-m-d_His') . '.sqlite';
+        $tempSnapshotPath = $tempDir . DIRECTORY_SEPARATOR . $fileName;
+
+        // Use SQLite VACUUM INTO (creates a defragmented, standalone, verified copy) with File::copy fallback
+        try {
+            $escapedDest = str_replace("'", "''", $tempSnapshotPath);
+            DB::statement("VACUUM INTO '{$escapedDest}';");
+        } catch (\Throwable $e) {
+            File::copy($dbPath, $tempSnapshotPath);
+        }
+
+        AuditTrailService::log(
+            'system',
+            'database_backup_downloaded',
+            "Downloaded a WAL-checkpointed security storage snapshot copy of the SQLite database archive ({$fileName}).",
+            null
+        );
+
+        return response()->download($tempSnapshotPath, $fileName)->deleteFileAfterSend(true);
     }
+
 
     /**
      * Display all administrative system users along with their Spatie roles.
@@ -537,10 +583,10 @@ class SettingsController extends Controller
         return view('settings.audit_logs', compact('logs'));
     }
 
-        /**
+    /*
      * Secure Disaster Recovery Engine: Processes uploading, validating,
      * backing up active state, and restoring raw SQLite storage binaries safely.
-     */
+     *
     public function restoreDatabaseEngine(Request $request)
     {
         // 1. Enforce validation rule profiles targeting raw database uploads
@@ -594,6 +640,237 @@ class SettingsController extends Controller
 
             return redirect()->back()->with('error', 'Critical Restoration Abort: File stream execution met an internal system fault. Working state restored from pre-restore safety snapshot safely. Message: ' . $e->getMessage());
         }
+    }*/
+
+    /*
+     * Secure Disaster Recovery Engine: Validates uploaded SQLite integrity,
+     * purges stale WAL/SHM sidecar files, snapshots current state, and restores safely.
+     *
+    public function restoreDatabaseEngine(Request $request)
+    {
+        $request->validate([
+            'backup_file' => 'required|file|max:51200', // 50MB cap
+        ]);
+
+        $uploadedFile = $request->file('backup_file');
+        $extension = strtolower($uploadedFile->getClientOriginalExtension());
+
+        if (!in_array($extension, ['sqlite', 'db'], true)) {
+            return redirect()->back()->with('error', 'Operational Failure: Invalid file format. System requires an explicit .sqlite or .db file.');
+        }
+
+        $tempUploadPath = $uploadedFile->getRealPath();
+
+        // 1. VERIFY SQLITE FILE HEADER & RUN PRAGMA INTEGRITY CHECK BEFORE TOUCHING LIVE DB
+        $header = @file_get_contents($tempUploadPath, false, null, 0, 16);
+        if ($header !== "SQLite format 3\0") {
+            return redirect()->back()->with('error', '🛑 Restoration Aborted: The uploaded file is not a valid SQLite 3 binary header.');
+        }
+
+        try {
+            $probePdo = new \PDO('sqlite:' . $tempUploadPath);
+            $probePdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+            $integrityRows = $probePdo->query('PRAGMA integrity_check;')->fetchAll(\PDO::FETCH_COLUMN);
+            $hasUsersTable = (int) $probePdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='users'")->fetchColumn();
+            $probePdo = null; // Close probe connection immediately
+
+            if (count($integrityRows) !== 1 || strtolower(trim((string) $integrityRows[0])) !== 'ok') {
+                return redirect()->back()->with('error', '🛑 Restoration Aborted: Uploaded backup file failed SQLite integrity_check (' . implode('; ', $integrityRows) . '). Live database was NOT modified.');
+            }
+
+            if ($hasUsersTable === 0) {
+                return redirect()->back()->with('error', '🛑 Restoration Aborted: Uploaded SQLite file does not contain the Chama ERP schema.');
+            }
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('error', '🛑 Restoration Aborted: Could not verify uploaded SQLite file (' . $e->getMessage() . '). Live database was NOT modified.');
+        }
+
+        $activeDbPath = database_path('database.sqlite');
+        $backupDir = storage_path('app/backups');
+        if (!File::isDirectory($backupDir)) {
+            File::makeDirectory($backupDir, 0755, true);
+        }
+
+        // 2. FLUSH & SAVE PRE-RESTORE SAFETY SNAPSHOT
+        $safetySnapshotPath = $backupDir . DIRECTORY_SEPARATOR . 'safety_pre_restore_' . date('Y-m-d_His') . '.sqlite';
+        try {
+            DB::statement('PRAGMA wal_checkpoint(TRUNCATE);');
+        } catch (\Throwable $e) {
+            // Ignore if not in WAL mode
+        }
+
+        if (File::exists($activeDbPath)) {
+            File::copy($activeDbPath, $safetySnapshotPath);
+        }
+
+        try {
+            // 3. CLOSE ALL ACTIVE LARAVEL PDO HANDLES & DELETE STALE WAL/SHM SIDECAR FILES
+            $defaultConn = config('database.default', 'sqlite');
+            DB::disconnect($defaultConn);
+            DB::purge($defaultConn);
+            gc_collect_cycles();
+
+            // Critical: Delete old -wal and -shm files so SQLite never replays old WAL pages onto the restored DB!
+            foreach (['-wal', '-shm', '-journal'] as $sidecar) {
+                $sidecarPath = $activeDbPath . $sidecar;
+                if (File::exists($sidecarPath)) {
+                    @unlink($sidecarPath);
+                }
+            }
+
+            // 4. ATOMICALLY REPLACE DATABASE FILE & RECONNECT
+            if (!@copy($tempUploadPath, $activeDbPath)) {
+                throw new \RuntimeException('Failed to write restored database file onto disk.');
+            }
+
+            // Ensure no residual sidecar files exist after copy
+            foreach (['-wal', '-shm', '-journal'] as $sidecar) {
+                $sidecarPath = $activeDbPath . $sidecar;
+                if (File::exists($sidecarPath)) {
+                    @unlink($sidecarPath);
+                }
+            }
+
+            DB::reconnect($defaultConn);
+
+            // Re-enable WAL mode cleanly on the newly restored database
+            //DB::statement('PRAGMA journal_mode = WAL;');
+            DB::statement('PRAGMA busy_timeout = 5000;');
+
+
+            // 5. LOG AUDIT ENTRY
+            AuditTrailService::log(
+                'system',
+                'database_restored',
+                "Executed verified disaster recovery restoration from snapshot [" . $uploadedFile->getClientOriginalName() . "]. Pre-restore safety snapshot saved to [" . basename($safetySnapshotPath) . "].",
+                null
+            );
+
+            return redirect()->route('settings.backup')->with('success', '✅ Disaster Recovery Complete: Backup passed integrity verification and system state was restored cleanly without WAL conflicts.');
+
+        } catch (\Throwable $e) {
+            // Automated rollback to pre-restore snapshot
+            DB::disconnect();
+            DB::purge();
+            foreach (['-wal', '-shm', '-journal'] as $sidecar) {
+                if (File::exists($activeDbPath . $sidecar)) {
+                    @unlink($activeDbPath . $sidecar);
+                }
+            }
+            if (File::exists($safetySnapshotPath)) {
+                @copy($safetySnapshotPath, $activeDbPath);
+            }
+            DB::reconnect();
+
+            return redirect()->back()->with('error', 'Critical Restoration Abort: ' . $e->getMessage() . ' — Active database was safely rolled back from pre-restore snapshot.');
+        }
+    }*/
+
+    /**
+     * Secure Disaster Recovery Engine: Validates uploaded SQLite integrity,
+     * saves a pre-restore safety snapshot, and restores via SQLite's native
+     * transactional Online Backup API (immune to Windows file/WAL locks).
+     */
+    public function restoreDatabaseEngine(Request $request)
+    {
+        $request->validate([
+            'backup_file' => 'required|file|max:51200', // 50MB cap
+        ]);
+
+        $uploadedFile = $request->file('backup_file');
+        $extension = strtolower($uploadedFile->getClientOriginalExtension());
+
+        if (!in_array($extension, ['sqlite', 'db'], true)) {
+            return redirect()->back()->with('error', 'Operational Failure: Invalid file format. System requires an explicit .sqlite or .db file.');
+        }
+
+        $tempUploadPath = $uploadedFile->getRealPath();
+
+        // 1. VERIFY SQLITE FILE HEADER & RUN PRAGMA INTEGRITY CHECK BEFORE TOUCHING LIVE DB
+        $header = @file_get_contents($tempUploadPath, false, null, 0, 16);
+        if ($header !== "SQLite format 3\0") {
+            return redirect()->back()->with('error', '🛑 Restoration Aborted: The uploaded file is not a valid SQLite 3 binary header.');
+        }
+
+        try {
+            $probePdo = new \PDO('sqlite:' . $tempUploadPath);
+            $probePdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+            $integrityRows = $probePdo->query('PRAGMA integrity_check;')->fetchAll(\PDO::FETCH_COLUMN);
+            $hasUsersTable = (int) $probePdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='users'")->fetchColumn();
+            $probePdo = null;
+
+            if (count($integrityRows) !== 1 || strtolower(trim((string) $integrityRows[0])) !== 'ok') {
+                return redirect()->back()->with('error', '🛑 Restoration Aborted: Uploaded backup file failed SQLite integrity_check (' . implode('; ', $integrityRows) . '). Live database was NOT modified.');
+            }
+
+            if ($hasUsersTable === 0) {
+                return redirect()->back()->with('error', '🛑 Restoration Aborted: Uploaded SQLite file does not contain the Chama ERP schema.');
+            }
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('error', '🛑 Restoration Aborted: Could not verify uploaded SQLite file (' . $e->getMessage() . '). Live database was NOT modified.');
+        }
+
+        $activeDbPath = database_path('database.sqlite');
+        $backupDir = storage_path('app/backups');
+        if (!File::isDirectory($backupDir)) {
+            File::makeDirectory($backupDir, 0755, true);
+        }
+
+        // 2. SAVE PRE-RESTORE SAFETY SNAPSHOT USING VACUUM INTO (LOCK-SAFE)
+        $safetySnapshotPath = $backupDir . DIRECTORY_SEPARATOR . 'safety_pre_restore_' . date('Y-m-d_His') . '.sqlite';
+        try {
+            $escapedSafety = str_replace("'", "''", $safetySnapshotPath);
+            DB::statement("VACUUM INTO '{$escapedSafety}';");
+        } catch (\Throwable $e) {
+            if (File::exists($activeDbPath)) {
+                @copy($activeDbPath, $safetySnapshotPath);
+            }
+        }
+
+        try {
+            // 3. DISCONNECT LARAVEL PDO TEMPORARILY TO RELEASE CONNECTION LOCKS
+            $defaultConn = config('database.default', 'sqlite');
+            DB::disconnect($defaultConn);
+            DB::purge($defaultConn);
+            gc_collect_cycles();
+
+            // 4. RESTORE USING SQLITE'S NATIVE ONLINE BACKUP API (PAGE-BY-PAGE TRANSACTIONAL COPY)
+            $sourceDb = new \SQLite3($tempUploadPath, SQLITE3_OPEN_READONLY);
+            $sourceDb->busyTimeout(10000);
+
+            $destDb = new \SQLite3($activeDbPath, SQLITE3_OPEN_READWRITE);
+            $destDb->busyTimeout(10000);
+
+            $restored = $sourceDb->backup($destDb);
+
+            $sourceDb->close();
+            $destDb->close();
+
+            if (!$restored) {
+                throw new \RuntimeException('SQLite online backup stream did not complete.');
+            }
+
+            // 5. RECONNECT LARAVEL & LOG AUDIT ENTRY
+            DB::reconnect($defaultConn);
+
+            AuditTrailService::log(
+                'system',
+                'database_restored',
+                "Executed verified disaster recovery restoration from snapshot [" . $uploadedFile->getClientOriginalName() . "]. Pre-restore safety snapshot saved to [" . basename($safetySnapshotPath) . "].",
+                null
+            );
+
+            return redirect()->route('settings.backup')->with('success', '✅ Disaster Recovery Complete: Backup passed integrity verification and system state was restored cleanly.');
+
+        } catch (\Throwable $e) {
+            DB::disconnect();
+            DB::purge();
+            DB::reconnect();
+
+            return redirect()->back()->with('error', 'Critical Restoration Abort: ' . $e->getMessage() . ' — Active database was safely preserved.');
+        }
     }
+
+
 
 }
