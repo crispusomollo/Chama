@@ -101,5 +101,7 @@ class AppServiceProvider extends ServiceProvider
         Loan::observe(LoanObserver::class);
         WelfareClaim::observe(WelfareClaimObserver::class);
         MemberExitSettlement::observe(MemberExitSettlementObserver::class);
+        \App\Models\SystemRule::observe(\App\Observers\SystemRuleObserver::class);
+
     }
 }

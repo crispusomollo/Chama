@@ -310,7 +310,9 @@ Route::middleware(['auth'])->group(function () {
         //Route::get('/reports-master', function() { return view('settings.reports_master'); })->name('settings.reports_master');
         
         // Policy Rules Management Resource
-        Route::resource('rules', SystemRuleController::class)->except(['show', 'destroy']);
+        //Route::resource('rules', SystemRuleController::class)->except(['show', 'destroy']);
+        Route::resource('rules', SystemRuleController::class)->except(['destroy']);
+
     });
 
     /*

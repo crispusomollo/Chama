@@ -11,6 +11,12 @@
             <h2 class="text-xl font-bold text-gray-800">Chama System Rules Policy Desk</h2>
             <p class="text-xs text-gray-500 mt-0.5">Adjust financial thresholds, max multiplier caps, interest rates, and penalty fees.</p>
         </div>
+
+        <a href="{{ route('rules.show', $rule->id) }}"
+           class="text-indigo-600 hover:text-indigo-800 font-bold text-xs transition">
+            👁️ View
+        </a>
+        
         <a href="{{ route('settings.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-xs">
             ← Back to Settings Hub
         </a>

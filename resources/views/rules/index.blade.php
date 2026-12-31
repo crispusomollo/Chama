@@ -27,6 +27,7 @@
                class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm transition">
                 + New Policy Set
             </a>
+            
         </div>
     </div>
 
@@ -87,13 +88,21 @@
                         @endif
                     </td>
 
-                    {{-- ACTION PORTAL LINK --}}
-                    <td class="p-3.5 text-right font-bold text-[11px]">
-                        <a href="{{ route('rules.edit', $rule) }}" 
-                           class="text-blue-600 hover:underline">
-                            Edit Policy →
-                        </a>
+                                        {{-- ACTION PORTAL LINK --}}
+                    <td class="p-3.5 text-right font-bold text-[11px] whitespace-nowrap">
+                        <div class="inline-flex items-center gap-2.5">
+                            <a href="{{ route('rules.show', $rule->id) }}"
+                               class="text-indigo-600 hover:text-indigo-800 hover:underline transition">
+                                👁️ View
+                            </a>
+                            <span class="text-gray-300">|</span>
+                            <a href="{{ route('rules.edit', $rule) }}"
+                               class="text-blue-600 hover:underline transition">
+                                Edit Policy →
+                            </a>
+                        </div>
                     </td>
+
 
                 </tr>
             @endforeach

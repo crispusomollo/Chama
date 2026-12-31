@@ -237,5 +237,33 @@ class SystemRuleController extends Controller
 
         return back()->with('success', 'Policy configuration details updated and audited successfully.');
     }
+    
+
+    /**
+     * Display a full creative dossier view of a specific Financial Policy & System Rule set.
+     */
+    public function show($id)
+    {
+        $rule = \App\Models\SystemRule::findOrFail($id);
+
+        // Fetch any audit logs tied to this policy record
+        $policyLogs = \DB::table('central_audit_logs')
+            ->where('auditable_type', 'App\Models\SystemRule')
+            ->where('auditable_id', $rule->id)
+            ->orderBy('id', 'desc')
+            ->get();
+
+        // Determine effective end date based on the next chronological policy milestone
+        $nextPolicy = \App\Models\SystemRule::where('effective_from', '>', $rule->effective_from)
+            ->orderBy('effective_from', 'asc')
+            ->first();
+
+        $effectiveUntil = $nextPolicy
+            ? \Carbon\Carbon::parse($nextPolicy->effective_from)->subDay()->format('d M Y')
+            : 'Present (Ongoing)';
+
+        return view('settings.rules.show', compact('rule', 'policyLogs', 'effectiveUntil'));
+    }
+
 
 }
