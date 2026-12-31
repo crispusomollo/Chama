@@ -1,1 +1,8 @@
 *.sqlite*
+
+/database/*.sqlite
+/database/*.sqlite-wal
+/database/*.sqlite-shm
+/database/*.sqlite.bak
+/storage/app/backups/*
+/storage/app/temp_backups/*
