@@ -11,10 +11,18 @@
             <h2 class="text-xl font-bold text-gray-800">Database Backup & Disaster Recovery</h2>
             <p class="text-xs text-gray-500 mt-0.5">Generate unedited snapshots, extract file history, or download archives for safe offline storage.</p>
         </div>
-        <a href="{{ route('settings.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-xs">
-            &larr; Back to Settings Hub
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+            @hasrole('admin')
+                <a href="{{ route('settings.backup.reset_console') }}" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs px-4 py-2.5 rounded-xl transition shadow-xs">
+                    🧹 Test-to-Live Data Reset
+                </a>
+            @endhasrole
+            <a href="{{ route('settings.index') }}" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-gray-300 transition shadow-xs">
+                &larr; Back to Settings Hub
+            </a>
+        </div>
     </div>
+
 
     {{-- DYNAMIC OPERATIONAL NOTIFICATION CHIPS --}}
     @if(session('success'))

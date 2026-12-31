@@ -295,6 +295,13 @@ Route::middleware(['auth'])->group(function () {
         // NEW DISASTER RECOVERY RESTORATION POST NODE
         Route::post('/backup/restore', [SettingsController::class, 'restoreDatabaseEngine'])->name('settings.backup.restore');
 
+        Route::get('/backup/reset-console', [SettingsController::class, 'resetConsoleIndex'])
+            ->name('settings.backup.reset_console')
+            ->middleware('role:admin');
+        Route::post('/backup/reset-execute', [SettingsController::class, 'executeLedgerReset'])
+            ->name('settings.backup.reset_execute')
+            ->middleware('role:admin');
+
         //Route::get('/users', function() { return view('settings.users'); })->name('settings.users');
 
         // --- REPORTS MASTER SCRATCH MAPPING ENDPOINTS ---

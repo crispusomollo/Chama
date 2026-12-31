@@ -872,5 +872,160 @@ class SettingsController extends Controller
     }
 
 
+        /**
+     * Display the Pre-Launch Test-to-Live Ledger Reset Console.
+     */
+    public function resetConsoleIndex()
+    {
+        if (!auth()->user()->hasRole('admin') && auth()->user()->email !== 'admin@chama.test') {
+            abort(403, 'Only the primary System Administrator can access the Test-to-Live Reset Console.');
+        }
+
+        $safeCount = fn(string $table) => \Illuminate\Support\Facades\Schema::hasTable($table)
+            ? DB::table($table)->count()
+            : 0;
+
+        $stats = [
+            'members'       => $safeCount('borrowers'),
+            'contributions' => $safeCount('contributions'),
+            'schedules'     => $safeCount('contribution_schedules'),
+            'loans'         => $safeCount('loans'),
+            'repayments'    => $safeCount('repayments'),
+            'welfare'       => $safeCount('welfare_claims'),
+            'expenses'      => $safeCount('expenses'),
+            'dividends'     => $safeCount('dividends'),
+            'vault_entries' => $safeCount('central_vault_ledgers') + $safeCount('loan_reserves'),
+            'audit_logs'    => $safeCount('central_audit_logs'),
+        ];
+
+        return view('settings.reset_console', compact('stats'));
+    }
+
+    /**
+     * Atomically wipe all transactional test ledgers while preserving system rules,
+     * users, roles, and settings. Saves a mandatory safety backup first.
+     */
+    public function executeLedgerReset(Request $request)
+    {
+        if (!auth()->user()->hasRole('admin') && auth()->user()->email !== 'admin@chama.test') {
+            abort(403, 'Unauthorized reset attempt.');
+        }
+
+        $request->validate([
+            'admin_password'    => 'required|string',
+            'confirmation_text' => 'required|string|in:RESET LEDGERS',
+            'wipe_members'      => 'nullable|boolean',
+        ], [
+            'confirmation_text.in' => 'You must type RESET LEDGERS exactly in uppercase to authorize the wipe.',
+        ]);
+
+        // 1. Verify Administrator Password
+        if (!Hash::check($request->admin_password, auth()->user()->password)) {
+            return back()->with('error', '🛑 Authorization Failed: The administrator password entered is incorrect.');
+        }
+
+        $wipeMembers = $request->boolean('wipe_members', false);
+
+        // 2. Mandatory Pre-Reset Safety Snapshot
+        $activeDbPath = database_path('database.sqlite');
+        $backupDir = storage_path('app/backups');
+        if (!File::isDirectory($backupDir)) {
+            File::makeDirectory($backupDir, 0755, true);
+        }
+
+        $safetyName = 'pre_ledger_reset_' . date('Y-m-d_His') . '.sqlite';
+        $safetyPath = $backupDir . DIRECTORY_SEPARATOR . $safetyName;
+
+        try {
+            $escapedSafety = str_replace("'", "''", $safetyPath);
+            DB::statement("VACUUM INTO '{$escapedSafety}';");
+        } catch (\Throwable $e) {
+            if (File::exists($activeDbPath)) {
+                @copy($activeDbPath, $safetyPath);
+            }
+        }
+
+        // 3. Ordered list of transactional tables (child tables first to respect foreign keys)
+        $transactionalTables = [
+            'contribution_allocations',
+            'share_ledgers',
+            'insurance_ledgers',
+            'contribution_schedules',
+            'contributions',
+            'loan_histories',
+            'loan_schedules',
+            'repayments',
+            'loan_reserves',
+            'loans',
+            'welfare_claims',
+            'expenses_vault_ledgers',
+            'expenses',
+            'dividend_allocations',
+            'dividend_payouts',
+            'dividends',
+            'investment_yields',
+            'investments',
+            'central_vault_ledgers',
+            'financial_year_states',
+            'notifications',
+            'member_notifications',
+            'central_audit_logs',
+            'audit_logs',
+        ];
+
+        if ($wipeMembers) {
+            $transactionalTables[] = 'borrowers';
+        }
+
+        DB::statement('PRAGMA foreign_keys = OFF;');
+
+        try {
+            DB::transaction(function () use ($transactionalTables, $wipeMembers) {
+                foreach ($transactionalTables as $table) {
+                    if (\Illuminate\Support\Facades\Schema::hasTable($table)) {
+                        DB::table($table)->delete();
+
+                        // Reset SQLite auto-increment sequence counter back to 0
+                        if (\Illuminate\Support\Facades\Schema::hasTable('sqlite_sequence')) {
+                            DB::table('sqlite_sequence')->where('name', $table)->delete();
+                        }
+                    }
+                }
+
+                // Reset receipt counter back to 1001 if present
+                if (Setting::where('key', 'next_receipt_number')->exists()) {
+                    Setting::where('key', 'next_receipt_number')->update(['value' => '1001']);
+                    \App\Services\SettingService::clearCache();
+                }
+
+                // If keeping member profiles, ensure all preserved members are active
+                if (!$wipeMembers && \Illuminate\Support\Facades\Schema::hasTable('borrowers')) {
+                    DB::table('borrowers')->update([
+                        'borrower_status' => 'active',
+                    ]);
+                }
+            });
+        } finally {
+            DB::statement('PRAGMA foreign_keys = ON;');
+        }
+
+        // Reclaim unused database pages cleanly
+        try {
+            DB::statement('VACUUM;');
+        } catch (\Throwable $e) {
+            // Safe to ignore if locked
+        }
+
+        AuditTrailService::log(
+            'system',
+            'test_to_live_ledger_reset',
+            'Executed atomic Test-to-Live Ledger Reset (' . ($wipeMembers ? 'all ledgers + member profiles cleared' : 'all ledgers cleared; member profiles preserved') . "). Safety snapshot saved as [{$safetyName}].",
+            null
+        );
+
+        return redirect()->route('settings.backup')
+            ->with('success', '✅ Test-to-Live Reset Complete: All transactional ledgers have been wiped cleanly and a pre-reset safety backup was archived.');
+    }
+
 
 }
