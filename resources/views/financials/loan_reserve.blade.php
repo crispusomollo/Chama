@@ -80,11 +80,12 @@
                 <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Stream Category</label>
                 <select name="type" onchange="this.form.submit()" class="w-full border border-gray-300 rounded-lg p-2 text-xs text-gray-700 focus:ring-blue-500">
                     <option value="">-- All Categories --</option>
-		            <option value="central_vault_allocation" {{ request('type') == 'central_vault_allocation' ? 'selected' : '' }}>Central Vault Allocations</option>
+                    <option value="central_vault_allocation" {{ request('type') == 'central_vault_allocation' ? 'selected' : '' }}>Central Vault Allocations</option>
                     <option value="injection" {{ request('type') == 'injection' ? 'selected' : '' }}>Board Capital Injections</option>
                     <option value="disbursement" {{ request('type') == 'disbursement' ? 'selected' : '' }}>Loan Capital Payouts</option>
-                    <option value="interest_earned" {{ request('type') == 'interest_earned' ? 'selected' : '' }}>Harvested Revenue Profits</option>
                     <option value="repayment_collection" {{ request('type') == 'repayment_collection' ? 'selected' : '' }}>Repayment Collections</option>
+                    <option value="loan_reversal" {{ request('type') == 'loan_reversal' ? 'selected' : '' }}>Loan Reversal Inflows</option>
+                    <option value="drawdown" {{ request('type') == 'drawdown' ? 'selected' : '' }}>Reserve Drawdowns</option>
                 </select>
             </div>
             <div>
@@ -156,7 +157,7 @@
             <!-- 🚀 NEW ACTION TRIGGER BACK-LINK IN THE RESERVES TOP ROW BAR -->
             @hasanyrole('admin|treasurer')
             <a href="{{ route('ledger.loan_reserve.drawdown') }}" 
-                class="bg-slate-800 hover:bg-black text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
+                class="bg-slate-400 hover:bg-black text-white font-bold text-xs px-2 py-1.5 rounded-xl shadow transition flex items-center gap-1.5">
             </a>
             @endhasanyrole
 
@@ -192,17 +193,20 @@
                                             💼 Admin: {{ $tx->officer_name ?? 'System Automated' }}
                                         </span>
 
-                                                                                @if($tx->type === 'central_vault_allocation')
+                                        @if($tx->type === 'central_vault_allocation')
                                             <span class="bg-blue-50 text-blue-700 border border-blue-200 font-bold px-1.5 py-0.5 rounded">🏦 From Central Vault</span>
                                         @elseif($tx->type === 'injection')
                                             <span class="bg-purple-50 text-purple-700 border border-purple-200 font-bold px-1.5 py-0.5 rounded">💼 Board Injection</span>
+                                        @elseif($tx->type === 'loan_reversal')
+                                            <span class="bg-red-50 text-red-700 border border-red-200 font-bold px-1.5 py-0.5 rounded">🔄 Loan Reversal</span>
                                         @endif
 
-                                        @if(($tx->principal_component ?? 0) > 0 || ($tx->interest_component ?? 0) > 0 || ($tx->fines_component ?? 0) > 0)
+                                        @if($tx->type === 'repayment_collection' && (($tx->principal_component ?? 0) > 0 || ($tx->interest_component ?? 0) > 0 || ($tx->fines_component ?? 0) > 0))
                                             <span class="bg-teal-50 text-teal-700 font-mono font-bold px-1.5 py-0.5 rounded">Principal: KES {{ number_format($tx->principal_component, 2) }}</span>
                                             <span class="bg-emerald-50 text-emerald-700 font-mono font-bold px-1.5 py-0.5 rounded">Interest: KES {{ number_format($tx->interest_component, 2) }}</span>
                                             <span class="bg-amber-50 text-amber-700 font-mono font-bold px-1.5 py-0.5 rounded">Fines: KES {{ number_format($tx->fines_component, 2) }}</span>
                                         @endif
+
 
                                     </div>
                                 </td>

@@ -257,6 +257,7 @@ class LedgerController extends Controller
     }
 
     
+    /*
     public function exportReconciliationPdf()
     {
         //$totalContributionsInVault = DB::table('central_vault_ledgers')->where('type', 'contribution_deposit')->sum('credit');
@@ -274,7 +275,7 @@ class LedgerController extends Controller
         $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
         $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
         $grossInflowsPool          = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
-        */
+        *
 
         $totalLoansDisbursedOut = round(
             DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit')
@@ -316,7 +317,51 @@ class LedgerController extends Controller
         ))->setPaper('a4', 'portrait');
 
         return $pdf->download('Chama_Vault_Reconciliation_' . date('Y-m-d') . '.pdf');
+    }*/
+
+    public function exportReconciliationPdf()
+    {
+        $totalContributionsInVault = round(
+            DB::table('central_vault_ledgers')->whereIn('type', ['contribution_deposit', 'contribution_penalty'])->sum('credit')
+            - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
+            2
+        );
+        $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
+        $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
+        $grossInflowsPool          = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
+
+        $totalLoansDisbursedOut = round(
+            DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit')
+            - DB::table('loan_reserves')->where('type', 'loan_reversal')->sum('credit'),
+            2
+        );
+        $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
+        $totalExpensesPaidOut   = round(
+            DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit')
+            - DB::table('expenses_vault_ledgers')->where('type', 'expense_reversal')->sum('credit'),
+            2
+        );
+        $totalWelfarePaidOut = DB::table('central_vault_ledgers')->where('type', 'welfare_payout')->sum('debit');
+        $grossOutflowsPool   = round($totalLoansDisbursedOut + $totalLoanDrawdowns + $totalExpensesPaidOut + $totalWelfarePaidOut, 2);
+
+        $centralVaultBalance  = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
+        $loanReserveBalance   = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
+        $expensesVaultBalance = round(DB::table('expenses_vault_ledgers')->sum('credit') - DB::table('expenses_vault_ledgers')->sum('debit'), 2);
+
+        $currentVaultReserveBalance  = round($centralVaultBalance + $loanReserveBalance + $expensesVaultBalance, 2);
+        $computedSystemCashBookBase  = round($grossInflowsPool - $grossOutflowsPool, 2);
+        $reconciliationVarianceDelta = round($computedSystemCashBookBase - $currentVaultReserveBalance, 2);
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('financials.exports.reconciliation_pdf', compact(
+            'totalContributionsInVault', 'boardSeedCapitalInjection', 'totalRepaymentsCollected', 'grossInflowsPool',
+            'totalLoansDisbursedOut', 'totalLoanDrawdowns', 'totalExpensesPaidOut', 'totalWelfarePaidOut', 'grossOutflowsPool',
+            'centralVaultBalance', 'loanReserveBalance', 'expensesVaultBalance',
+            'currentVaultReserveBalance', 'computedSystemCashBookBase', 'reconciliationVarianceDelta'
+        ))->setPaper('a4', 'portrait');
+
+        return $pdf->download('Chama_Vault_Reconciliation_' . date('Y-m-d') . '.pdf');
     }
+
 
 
     /**
@@ -639,12 +684,23 @@ class LedgerController extends Controller
         $centralVaultAvailable = round(DB::table('central_vault_ledgers')->sum('credit') - DB::table('central_vault_ledgers')->sum('debit'), 2);
         $currentBalance = round(DB::table('loan_reserves')->sum('credit') - DB::table('loan_reserves')->sum('debit'), 2);
 
+        //$totalInjected = DB::table('loan_reserves')->whereIn('type', ['injection', 'central_vault_allocation'])->sum('credit');
         $totalInjected = DB::table('loan_reserves')->whereIn('type', ['injection', 'central_vault_allocation'])->sum('credit');
-        $totalDisbursed = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
+        //$totalDisbursed = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
+        $totalDisbursed = round(
+            DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit')
+            - DB::table('loan_reserves')->where('type', 'loan_reversal')->sum('credit'),
+            2
+        );
 
-        $totalPrincipalRecovered = DB::table('loan_reserves')->sum('principal_component');
+        /*$totalPrincipalRecovered = DB::table('loan_reserves')->sum('principal_component');
         $totalInterestHarvested  = DB::table('loan_reserves')->sum('interest_component');
         $totalFinesHarvested     = DB::table('loan_reserves')->sum('fines_component');
+        $totalRevenueHarvested   = round($totalInterestHarvested + $totalFinesHarvested, 2);
+        */
+        $totalPrincipalRecovered = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('principal_component');
+        $totalInterestHarvested  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('interest_component');
+        $totalFinesHarvested     = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('fines_component');
         $totalRevenueHarvested   = round($totalInterestHarvested + $totalFinesHarvested, 2);
 
         $activeRule = \App\Models\SystemRule::where('active', true)->orderByDesc('effective_from')->first();
