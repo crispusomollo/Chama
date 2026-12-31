@@ -2526,7 +2526,7 @@ public function exportYearlySummaryPdf(Request $request)
             ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
     }*/
 
-    public function reverseContribution(Request $request, $id)
+    /*public function reverseContribution(Request $request, $id)
     {
         $request->validate([
             'reversal_reason' => 'required|string|min:5|max:255'
@@ -2642,9 +2642,133 @@ public function exportYearlySummaryPdf(Request $request)
 
         return redirect()->route('contributions.index')
             ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
+    }*/
+
+        public function reverseContribution(Request $request, $id)
+    {
+        $request->validate([
+            'reversal_reason' => 'required|string|min:5|max:255'
+        ]);
+
+        $contribution = Contribution::with(['borrower', 'allocations.schedule'])->findOrFail($id);
+
+        if ($contribution->is_reversed) {
+            return back()->with('error', '⚠️ Operation Aborted: This receipt has already been fully reversed.');
+        }
+
+        DB::transaction(function () use ($contribution, $request) {
+            // 1. Mark master receipt as reversed
+            $contribution->update([
+                'is_reversed' => true,
+                'status'      => 'reversed',
+                'notes'       => "[REVERSED] Reason: " . $request->reversal_reason . ($contribution->notes ? " | " . $contribution->notes : '')
+            ]);
+
+            // Anchor reversal ledger date to the original contribution's period so annual matrix slots stay aligned
+            $reversalDate = $contribution->period
+                ? ($contribution->period . '-01')
+                : ($contribution->contribution_date ?? now()->toDateString());
+
+            // 2. Post Debit Reversal in ShareLedger
+            if ((float) $contribution->shares_amount > 0) {
+                $lastShare = ShareLedger::where('borrower_id', $contribution->borrower_id)
+                    ->orderBy('id', 'desc')
+                    ->lockForUpdate()
+                    ->first();
+                $lastShareBalance = $lastShare ? (float) $lastShare->balance : 0;
+
+                ShareLedger::create([
+                    'borrower_id'      => $contribution->borrower_id,
+                    'contribution_id'  => $contribution->id,
+                    'transaction_type' => 'reversal',
+                    'description'      => "REVERSAL: Receipt #{$contribution->receipt_no} ({$request->reversal_reason})",
+                    'credit'           => 0,
+                    'debit'            => $contribution->shares_amount,
+                    'balance'          => round($lastShareBalance - (float) $contribution->shares_amount, 2),
+                    'transaction_date' => $reversalDate,
+                ]);
+            }
+
+            // 3. Post Debit Reversal in InsuranceLedger
+            if ((float) $contribution->insurance_amount > 0) {
+                $lastIns = InsuranceLedger::where('borrower_id', $contribution->borrower_id)
+                    ->orderBy('id', 'desc')
+                    ->lockForUpdate()
+                    ->first();
+                $lastInsBalance = $lastIns ? (float) $lastIns->balance : 0;
+
+                InsuranceLedger::create([
+                    'borrower_id'      => $contribution->borrower_id,
+                    'contribution_id'  => $contribution->id,
+                    'transaction_type' => 'reversal',
+                    'description'      => "REVERSAL: Receipt #{$contribution->receipt_no} ({$request->reversal_reason})",
+                    'credit'           => 0,
+                    'debit'            => $contribution->insurance_amount,
+                    'balance'          => round($lastInsBalance - (float) $contribution->insurance_amount, 2),
+                    'transaction_date' => $reversalDate,
+                ]);
+            }
+
+            // 4. Post Debit Reversal in Central Vault Ledger
+            $lastVaultBalance = (float) (DB::table('central_vault_ledgers')->orderBy('id', 'desc')->value('balance') ?? 0);
+            $memberName = $contribution->borrower ? $contribution->borrower->full_name : 'Member';
+
+            DB::table('central_vault_ledgers')->insert([
+                'chama_id'         => $contribution->chama_id,
+                'type'             => 'contribution_reversal',
+                'transaction_code' => 'REV-' . ($contribution->receipt_no ?? $contribution->id),
+                'description'      => "REVERSAL OUTFLOW: Voided contribution Receipt #{$contribution->receipt_no} for [{$memberName}]. Reason: {$request->reversal_reason}",
+                'debit'            => $contribution->amount,
+                'credit'           => 0,
+                'balance'          => round($lastVaultBalance - (float) $contribution->amount, 2),
+                'user_id'          => auth()->id() ?? 1,
+                'created_at'       => now(),
+                'updated_at'       => now(),
+            ]);
+
+            // 4b. If reversing a penalty resolution receipt, restore the unpaid fine back onto the schedule
+            if ($contribution->type === 'penalty') {
+                $penaltySchedule = ContributionSchedule::where('borrower_id', $contribution->borrower_id)
+                    ->where('period', $contribution->period)
+                    ->first();
+
+                if ($penaltySchedule) {
+                    $penaltySchedule->penalty = round((float) $penaltySchedule->penalty + (float) $contribution->amount, 2);
+                    $penaltySchedule->save();
+                }
+            }
+
+            // 5. Roll back affected ContributionSchedules using ContributionAllocations (or fallback to primary period)
+            if ($contribution->allocations->isNotEmpty()) {
+                foreach ($contribution->allocations as $allocation) {
+                    $schedule = $allocation->schedule;
+                    if ($schedule) {
+                        $schedule->paid_amount = max(0, round((float) $schedule->paid_amount - (float) $allocation->amount, 2));
+                        $schedule->balance = round((float) $schedule->expected_amount - (float) $schedule->paid_amount, 2);
+                        $schedule->status = ($schedule->paid_amount <= 0) ? 'pending' : 'partial';
+                        $schedule->save();
+                    }
+                }
+            } else {
+                $schedule = ContributionSchedule::where('borrower_id', $contribution->borrower_id)
+                    ->where('period', $contribution->period)
+                    ->first();
+
+                if ($schedule) {
+                    $schedule->paid_amount = max(0, round((float) $schedule->paid_amount - (float) $contribution->amount, 2));
+                    $schedule->balance = round((float) $schedule->expected_amount - (float) $schedule->paid_amount, 2);
+                    $schedule->status = ($schedule->paid_amount <= 0) ? 'pending' : 'partial';
+                    $schedule->save();
+                }
+            }
+        });
+
+        return redirect()->route('contributions.index')
+            ->with('success', '🚀 Financial Reversal Voucher processed successfully. Downstream ledger balances adjusted chronologically.');
     }
 
-        /**
+
+    /**
      * Download a pre-formatted CSV template for Bulk Historical Contributions Import.
      */
     public function downloadImportTemplate()
@@ -3112,10 +3236,10 @@ public function exportYearlySummaryPdf(Request $request)
         return $pdf->download(str_replace(' ', '_', $borrower->full_name) . '_Statement_' . date('Y-m-d') . '.pdf');
     }
 
-        /**
+    /*
      * Shared helper to build the Lifetime Ledger Matrix dataset directly from
      * ShareLedger and InsuranceLedger grouped by each covered month's calendar year.
-     */
+     *
     private function buildYearlySummaryMatrix(Request $request): array
     {
         $search = $request->input('search');
@@ -3176,6 +3300,171 @@ public function exportYearlySummaryPdf(Request $request)
             ->groupBy('borrower_id');
 
         $insuranceGrouped = \App\Models\InsuranceLedger::where('transaction_type', '!=', 'welfare_payout')
+            ->selectRaw('borrower_id, SUBSTR(transaction_date, 1, 4) as yr, COALESCE(SUM(credit) - SUM(debit), 0) as net_ins')
+            ->groupBy('borrower_id', 'yr')
+            ->get()
+            ->groupBy('borrower_id');
+
+        // 5. Initialize grand totals & build matrix rows
+        $grandTotals = [
+            'years'              => [],
+            'lifetime_shares'    => 0.0,
+            'lifetime_insurance' => 0.0,
+            'lifetime_gross'     => 0.0,
+        ];
+        foreach ($availableYears as $year) {
+            $grandTotals['years'][$year] = ['shares' => 0.0, 'insurance' => 0.0, 'gross' => 0.0];
+        }
+
+        $matrixReportData = [];
+        foreach ($members as $member) {
+            $memberSharesByYear = ($sharesGrouped->get($member->id) ?? collect())->keyBy('yr');
+            $memberInsByYear    = ($insuranceGrouped->get($member->id) ?? collect())->keyBy('yr');
+
+            $memberRow = (object) [
+                'full_name'              => $member->firstname . ' ' . $member->lastname,
+                'reg_year'               => $member->registration_date
+                    ? \Carbon\Carbon::parse($member->registration_date)->format('Y')
+                    : ($member->created_at ? $member->created_at->format('Y') : '—'),
+                'yearly_slots'           => [],
+                'member_shares_total'    => 0.0,
+                'member_insurance_total' => 0.0,
+                'member_gross_total'     => 0.0,
+            ];
+
+            foreach ($availableYears as $year) {
+                $s = round((float) ($memberSharesByYear->get((string) $year)->net_shares ?? 0), 2);
+                $i = round((float) ($memberInsByYear->get((string) $year)->net_ins ?? 0), 2);
+                $g = round($s + $i, 2);
+
+                $memberRow->yearly_slots[$year] = (object) [
+                    'shares'    => $s,
+                    'insurance' => $i,
+                    'gross'     => $g,
+                ];
+
+                $memberRow->member_shares_total    = round($memberRow->member_shares_total + $s, 2);
+                $memberRow->member_insurance_total = round($memberRow->member_insurance_total + $i, 2);
+                $memberRow->member_gross_total     = round($memberRow->member_gross_total + $g, 2);
+
+                $grandTotals['years'][$year]['shares']    = round($grandTotals['years'][$year]['shares'] + $s, 2);
+                $grandTotals['years'][$year]['insurance'] = round($grandTotals['years'][$year]['insurance'] + $i, 2);
+                $grandTotals['years'][$year]['gross']     = round($grandTotals['years'][$year]['gross'] + $g, 2);
+            }
+
+            $grandTotals['lifetime_shares']    = round($grandTotals['lifetime_shares'] + $memberRow->member_shares_total, 2);
+            $grandTotals['lifetime_insurance'] = round($grandTotals['lifetime_insurance'] + $memberRow->member_insurance_total, 2);
+            $grandTotals['lifetime_gross']     = round($grandTotals['lifetime_gross'] + $memberRow->member_gross_total, 2);
+
+            $matrixReportData[] = $memberRow;
+        }
+
+        return compact(
+            'matrixReportData',
+            'availableYears',
+            'allAvailableYears',
+            'yearRulesMap',
+            'grandTotals',
+            'search',
+            'filterYears',
+            'regYear'
+        );
+    }*/
+
+        /**
+     * Shared helper to build the Lifetime Ledger Matrix dataset directly from
+     * ShareLedger and InsuranceLedger, cleanly excluding reversed contributions
+     * and welfare claim payouts so every calendar year reflects true net savings.
+     */
+    private function buildYearlySummaryMatrix(Request $request): array
+    {
+        $search = $request->input('search');
+        $filterYears = $request->input('filter_years', []);
+        $regYear = $request->input('reg_year');
+
+        // 1. Gather filtered members
+        $borrowerQuery = \App\Models\Borrower::query();
+        if ($search) {
+            $borrowerQuery->where(function ($q) use ($search) {
+                $q->where('firstname', 'like', "%{$search}%")
+                  ->orWhere('lastname', 'like', "%{$search}%");
+            });
+        }
+        if ($regYear) {
+            $borrowerQuery->whereYear('registration_date', $regYear);
+        }
+        $members = $borrowerQuery->orderBy('firstname', 'asc')->get();
+
+        // Helper closure to exclude any ledger rows belonging to reversed contributions
+        $excludeReversed = function ($query) {
+            $query->where(function ($q) {
+                $q->whereNull('transaction_type')
+                  ->orWhere('transaction_type', '!=', 'reversal');
+            })->whereDoesntHave('contribution', function ($c) {
+                $c->where('is_reversed', true);
+            });
+        };
+
+        // 2. Fetch all distinct calendar years across valid ShareLedger & InsuranceLedger rows
+        $shareYears = \App\Models\ShareLedger::whereNotNull('transaction_date')
+            ->tap($excludeReversed)
+            ->selectRaw('DISTINCT SUBSTR(transaction_date, 1, 4) as calendar_year')
+            ->pluck('calendar_year')
+            ->toArray();
+
+        $insYears = \App\Models\InsuranceLedger::whereNotNull('transaction_date')
+            ->tap($excludeReversed)
+            ->where(function ($q) {
+                $q->whereNull('transaction_type')
+                  ->orWhere('transaction_type', '!=', 'welfare_payout');
+            })
+            ->where(function ($q) {
+                $q->whereNull('description')
+                  ->orWhere('description', 'not like', 'Welfare Payout%');
+            })
+            ->selectRaw('DISTINCT SUBSTR(transaction_date, 1, 4) as calendar_year')
+            ->pluck('calendar_year')
+            ->toArray();
+
+        $allAvailableYears = array_values(array_unique(array_merge($shareYears, $insYears)));
+        sort($allAvailableYears);
+
+        $availableYears = !empty($filterYears)
+            ? array_values(array_intersect($allAvailableYears, $filterYears))
+            : $allAvailableYears;
+
+        if (empty($availableYears)) {
+            $availableYears = [date('Y')];
+        }
+
+        // 3. Map system split rules per calendar year
+        $yearRulesMap = [];
+        foreach ($availableYears as $year) {
+            $activeRuleForYear = \App\Models\SystemRule::where('effective_from', '<=', "{$year}-12-31")
+                ->orderBy('effective_from', 'desc')
+                ->first();
+
+            $yearRulesMap[$year] = [
+                'has_split' => $activeRuleForYear ? ((float) $activeRuleForYear->insurance_allocation > 0) : true,
+            ];
+        }
+
+        // 4. Pre-aggregate ShareLedger & InsuranceLedger grouped by borrower_id and year
+        $sharesGrouped = \App\Models\ShareLedger::tap($excludeReversed)
+            ->selectRaw('borrower_id, SUBSTR(transaction_date, 1, 4) as yr, COALESCE(SUM(credit) - SUM(debit), 0) as net_shares')
+            ->groupBy('borrower_id', 'yr')
+            ->get()
+            ->groupBy('borrower_id');
+
+        $insuranceGrouped = \App\Models\InsuranceLedger::tap($excludeReversed)
+            ->where(function ($q) {
+                $q->whereNull('transaction_type')
+                  ->orWhere('transaction_type', '!=', 'welfare_payout');
+            })
+            ->where(function ($q) {
+                $q->whereNull('description')
+                  ->orWhere('description', 'not like', 'Welfare Payout%');
+            })
             ->selectRaw('borrower_id, SUBSTR(transaction_date, 1, 4) as yr, COALESCE(SUM(credit) - SUM(debit), 0) as net_ins')
             ->groupBy('borrower_id', 'yr')
             ->get()

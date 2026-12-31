@@ -199,9 +199,26 @@ class LedgerController extends Controller
         $grossInflowsPool = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
 
         // 2. GROSS SYSTEM OUTFLOWS POOL (Net Loan Disbursements + Expenses Paid + Welfare Claims Paid)
+        /*
         $totalLoansDisbursedOut = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
         $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
         //$totalExpensesPaidOut   = DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit');
+        $totalExpensesPaidOut = round(
+            DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit')
+            - DB::table('expenses_vault_ledgers')->where('type', 'expense_reversal')->sum('credit'),
+            2
+        );
+        $totalWelfarePaidOut    = DB::table('central_vault_ledgers')->where('type', 'welfare_payout')->sum('debit');
+        $grossOutflowsPool = round($totalLoansDisbursedOut + $totalLoanDrawdowns + $totalExpensesPaidOut + $totalWelfarePaidOut, 2);
+        */
+
+        // 2. GROSS SYSTEM OUTFLOWS POOL (Net Loan Disbursements + Expenses Paid + Welfare Claims Paid)
+        $totalLoansDisbursedOut = round(
+            DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit')
+            - DB::table('loan_reserves')->where('type', 'loan_reversal')->sum('credit'),
+            2
+        );
+        $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
         $totalExpensesPaidOut = round(
             DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit')
             - DB::table('expenses_vault_ledgers')->where('type', 'expense_reversal')->sum('credit'),
@@ -248,7 +265,8 @@ class LedgerController extends Controller
             - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
             2
         );*/
-        $totalContributionsInVault = round(
+        
+        /*$totalContributionsInVault = round(
             DB::table('central_vault_ledgers')->whereIn('type', ['contribution_deposit', 'contribution_penalty'])->sum('credit')
             - DB::table('central_vault_ledgers')->where('type', 'contribution_reversal')->sum('debit'),
             2
@@ -256,6 +274,21 @@ class LedgerController extends Controller
         $boardSeedCapitalInjection = DB::table('loan_reserves')->where('type', 'injection')->sum('credit');
         $totalRepaymentsCollected  = DB::table('loan_reserves')->where('type', 'repayment_collection')->sum('credit');
         $grossInflowsPool          = round($boardSeedCapitalInjection + $totalContributionsInVault + $totalRepaymentsCollected, 2);
+        */
+
+        $totalLoansDisbursedOut = round(
+            DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit')
+            - DB::table('loan_reserves')->where('type', 'loan_reversal')->sum('credit'),
+            2
+        );
+        $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
+        $totalExpensesPaidOut   = round(
+            DB::table('expenses_vault_ledgers')->where('type', 'expense_payout')->sum('debit')
+            - DB::table('expenses_vault_ledgers')->where('type', 'expense_reversal')->sum('credit'),
+            2
+        );
+        $totalWelfarePaidOut = DB::table('central_vault_ledgers')->where('type', 'welfare_payout')->sum('debit');
+        $grossOutflowsPool   = round($totalLoansDisbursedOut + $totalLoanDrawdowns + $totalExpensesPaidOut + $totalWelfarePaidOut, 2);
 
         $totalLoansDisbursedOut = DB::table('loan_reserves')->where('type', 'disbursement')->sum('debit');
         $totalLoanDrawdowns     = DB::table('loan_reserves')->where('type', 'drawdown')->sum('debit');
