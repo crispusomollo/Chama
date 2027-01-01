@@ -24,8 +24,7 @@
         Chama Platform
     </div>
 
-    {{-- REORGANIZED SLIM SIDEBAR MENU --}}
-    {{-- REORGANIZED SLIM SIDEBAR MENU --}}
+{{-- REORGANIZED SLIM SIDEBAR MENU --}}
 <nav class="flex-1 p-6 space-y-5 text-sm overflow-y-auto">
 
     <!-- 1. DASHBOARD (Visible to All Roles) -->
@@ -60,11 +59,18 @@
             <span>⚖️</span> <span>Financials</span>
         </a>
 
-        <!-- 6. ANALYTICS REPORTS -->
+                <!-- 6. ANALYTICS REPORTS -->
         <a href="{{ route('reports.index') }}"
            class="flex items-center gap-4 px-4 py-2.5 rounded hover:bg-gray-800 transition {{ request()->is('reports*') ? 'bg-gray-800 font-bold' : 'text-gray-300' }}">
             <span>📋</span> <span>Reports</span>
         </a>
+
+        <!-- 6B. GOVERNANCE & SITTINGS -->
+        <a href="{{ route('governance.index') }}"
+           class="flex items-center gap-4 px-4 py-2.5 rounded hover:bg-gray-800 transition {{ request()->is('governance*') ? 'bg-gray-800 font-bold' : 'text-gray-300' }}">
+            <span>🏛️</span> <span>Governance</span>
+        </a>
+
     @endhasanyrole
 
     <!-- 7. SYSTEM SETTINGS (Restricted Exclusively to Root Admin Accounts) -->

@@ -23,6 +23,11 @@ class SystemRule extends Model
         'exit_refund_percentage',
         'active',
         'notes',
+
+        'meeting_lateness_fine',
+        'meeting_absence_fine',
+        'quorum_percentage',
+
     ];
 
 

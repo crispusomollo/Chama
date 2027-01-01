@@ -152,4 +152,23 @@ class RuleService
 
         return $rule?->interest_rate ?? 10;
     }
+
+    public static function meetingLatenessFine(?string $period = null): float
+    {
+        $rule = $period ? self::forPeriod($period) : self::current();
+        return (float) ($rule?->meeting_lateness_fine ?? SettingService::get('meeting_lateness_fine', 100));
+    }
+
+    public static function meetingAbsenceFine(?string $period = null): float
+    {
+        $rule = $period ? self::forPeriod($period) : self::current();
+        return (float) ($rule?->meeting_absence_fine ?? SettingService::get('meeting_absence_fine', 250));
+    }
+
+    public static function meetingQuorumPercentage(?string $period = null): int
+    {
+        $rule = $period ? self::forPeriod($period) : self::current();
+        return (int) ($rule?->meeting_quorum_percentage ?? SettingService::get('meeting_quorum_percentage', 50));
+    }
+
 }

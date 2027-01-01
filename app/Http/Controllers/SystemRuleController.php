@@ -132,6 +132,11 @@ class SystemRuleController extends Controller
             'max_repayment_months' => 'required|integer|min:1',
             'exit_refund_percentage' => 'required|numeric|min:0|max:100',
             'notes'                => 'nullable|string',
+
+            'meeting_lateness_fine'     => 'nullable|numeric|min:0',
+            'meeting_absence_fine'      => 'nullable|numeric|min:0',
+            'quorum_percentage'         => 'nullable|integer|min:1|max:100',
+
         ]);
 
         $totalSplit = round((float) $data['shares_allocation'] + (float) $data['insurance_allocation'], 2);
@@ -195,6 +200,11 @@ class SystemRuleController extends Controller
             'exit_refund_percentage' => 'required|numeric|min:0|max:100',
             'notes'                => 'nullable|string',
             'active'               => 'nullable|boolean',
+
+            'meeting_lateness_fine'     => 'nullable|numeric|min:0',
+            'meeting_absence_fine'      => 'nullable|numeric|min:0',
+            'quorum_percentage' => 'nullable|integer|min:1|max:100',
+
         ]);
 
         $totalSplit = round((float) $data['shares_allocation'] + (float) $data['insurance_allocation'], 2);

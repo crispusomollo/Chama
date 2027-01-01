@@ -112,6 +112,22 @@
                 </div>
             </div>
 
+                        <!-- SECTION E: GOVERNANCE & SITTINGS MATRIX -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
+                <div>
+                    <label class="block mb-1.5 text-amber-700">Sitting Lateness Fine (KES)</label>
+                    <input type="number" step="0.01" min="0" name="meeting_lateness_fine" value="{{ old('meeting_lateness_fine', $rule->meeting_lateness_fine ?? 100) }}" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-red-700">Sitting Absence Fine (KES)</label>
+                    <input type="number" step="0.01" min="0" name="meeting_absence_fine" value="{{ old('meeting_absence_fine', $rule->meeting_absence_fine ?? 250) }}" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block mb-1.5 text-indigo-700">Sitting Quorum Required (%)</label>
+                    <input type="number" min="1" max="100" name="quorum_percentage" value="{{ old('quorum_percentage', $rule->quorum_percentage ?? 50) }}" class="w-full border border-gray-300 rounded-lg p-2 font-medium text-sm text-gray-800 focus:ring-1 focus:ring-blue-500">
+                </div>
+            </div>
+
 
             <!-- STATUS ACTIVE TOGGLE FIELD OPTION -->
             <div>

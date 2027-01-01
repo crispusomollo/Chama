@@ -14,6 +14,8 @@ use App\Http\Controllers\LedgerController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SystemRuleController;
 use App\Http\Controllers\WelfareClaimController;
+use App\Http\Controllers\GovernanceController;
+
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -265,6 +267,56 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reports/export/pdf', [\App\Http\Controllers\ReportController::class, 'exportPdf'])->name('reports.export.pdf');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index')->middleware('role:admin|treasurer');
+
+        /*
+    |--------------------------------------------------------------------------
+    | 6B. Governance, Sittings & Resolutions Desk
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('governance')
+        ->name('governance.')
+        ->middleware('role:admin|secretary|treasurer|auditor')
+        ->group(function () {
+            // Read-Only Command Hub & Fines Ledger -> All 4 Governance Roles
+            Route::get('/', [\App\Http\Controllers\GovernanceController::class, 'index'])->name('index');
+            Route::get('/fines-ledger', [\App\Http\Controllers\GovernanceController::class, 'finesLedger'])->name('fines.index');
+
+            // Create / Edit / Minutes / Roll Call / Finalize -> Admin & Secretary Only
+            Route::middleware('role:admin|secretary')->group(function () {
+                Route::get('/create', [\App\Http\Controllers\GovernanceController::class, 'create'])->name('create');
+                Route::post('/', [\App\Http\Controllers\GovernanceController::class, 'store'])->name('store');
+                Route::get('/{meeting}/edit', [\App\Http\Controllers\GovernanceController::class, 'edit'])->name('edit');
+                Route::put('/{meeting}', [\App\Http\Controllers\GovernanceController::class, 'update'])->name('update');
+                Route::delete('/{meeting}', [\App\Http\Controllers\GovernanceController::class, 'destroy'])->name('destroy');
+
+                Route::post('/{meeting}/attendance', [\App\Http\Controllers\GovernanceController::class, 'saveAttendance'])->name('attendance.save');
+                Route::post('/{meeting}/minutes', [\App\Http\Controllers\GovernanceController::class, 'saveMinutes'])->name('minutes.save');
+                Route::post('/{meeting}/resolutions', [\App\Http\Controllers\GovernanceController::class, 'storeResolution'])->name('resolutions.store');
+                Route::patch('/resolutions/{resolution}/outcome', [\App\Http\Controllers\GovernanceController::class, 'updateResolutionOutcome'])->name('resolutions.outcome');
+                Route::delete('/resolutions/{resolution}', [\App\Http\Controllers\GovernanceController::class, 'destroyResolution'])->name('resolutions.destroy');
+
+                Route::post('/{meeting}/action-items', [\App\Http\Controllers\GovernanceController::class, 'storeActionItem'])->name('actions.store');
+                Route::delete('/action-items/{actionItem}', [\App\Http\Controllers\GovernanceController::class, 'destroyActionItem'])->name('actions.destroy');
+
+                Route::post('/{meeting}/finalize', [\App\Http\Controllers\GovernanceController::class, 'finalizeSitting'])->name('finalize');
+            });
+
+            // Action Item Completion Toggle -> Admin, Secretary, or Treasurer
+            Route::patch('/action-items/{actionItem}/toggle', [\App\Http\Controllers\GovernanceController::class, 'toggleActionItem'])
+                ->name('actions.toggle')
+                ->middleware('role:admin|secretary|treasurer');
+
+            // Fine Settlement & Waiver -> Admin & Treasurer Only (Touches Central Vault & Contributions)
+            Route::middleware('role:admin|treasurer')->group(function () {
+                Route::post('/attendances/{attendance}/settle-fine', [\App\Http\Controllers\GovernanceController::class, 'settleFine'])->name('fines.settle');
+                Route::post('/attendances/{attendance}/waive-fine', [\App\Http\Controllers\GovernanceController::class, 'waiveFine'])->name('fines.waive');
+            });
+
+            // Read-Only Dossier & Signed PDF Export -> All 4 Governance Roles (Placed after static routes!)
+            Route::get('/{meeting}', [\App\Http\Controllers\GovernanceController::class, 'show'])->name('show');
+            Route::get('/{meeting}/minutes-pdf', [\App\Http\Controllers\GovernanceController::class, 'exportMinutesPdf'])->name('minutes.pdf');
+        });
+
 
     /*
     |--------------------------------------------------------------------------
