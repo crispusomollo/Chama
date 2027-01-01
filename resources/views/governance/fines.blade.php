@@ -92,9 +92,11 @@
                                 </span>
                             </td>
 
-                            <td class="px-4 py-3.5 text-right font-semibold">{{ number_format($fine->fine_amount, 2) }}</td>
+                                                        <td class="px-4 py-3.5 text-right font-semibold">{{ number_format($fine->fine_amount, 2) }}</td>
                             <td class="px-4 py-3.5 text-right text-emerald-700 font-semibold">{{ number_format($fine->fine_paid, 2) }}</td>
-                            <td class="px-4 py-3.5 text-right font-extrabold text-gray-900">{{ number_format($fine->unpaid_balance, 2) }}</td>
+                            <td class="px-4 py-3.5 text-right font-extrabold {{ $fine->fine_status === 'waived' ? 'text-gray-400' : 'text-gray-900' }}">
+                                {{ $fine->fine_status === 'waived' ? '0.00' : number_format($fine->unpaid_balance, 2) }}
+                            </td>
 
                             <td class="px-4 py-3.5 text-center">
                                 @if($fine->fine_status === 'paid')
@@ -112,6 +114,8 @@
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">{{ strtoupper($fine->fine_status) }}</span>
                                 @endif
                             </td>
+
+
 
                             <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                 @if(in_array($fine->fine_status, ['unpaid', 'partial'], true) && $fine->unpaid_balance > 0)
@@ -134,9 +138,10 @@
                                                     <input type="date" name="payment_date" value="{{ date('Y-m-d') }}" required class="rounded-lg border-gray-200 text-xs">
                                                     <input type="text" name="transaction_code" placeholder="M-Pesa / Ref #" class="rounded-lg border-gray-200 text-xs">
                                                 </div>
-                                                <button type="submit" class="w-full py-1.5 rounded-lg bg-emerald-700 text-white font-bold text-xs">
+                                                <button type="submit" class="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs">
                                                     Post Receipt & Credit Central Vault
                                                 </button>
+
                                             </form>
                                         </div>
 

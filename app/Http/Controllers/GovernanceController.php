@@ -596,9 +596,17 @@ class GovernanceController extends Controller
         $fines = $query->orderByDesc('id')->paginate(15)->withQueryString();
         $currency = Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
 
-        $totalAssessed = MeetingAttendance::sum('fine_amount');
-        $totalCollected = MeetingAttendance::sum('fine_paid');
-        $totalOutstanding = round($totalAssessed - $totalCollected, 2);
+        //$totalAssessed = MeetingAttendance::sum('fine_amount');
+        //$totalCollected = MeetingAttendance::sum('fine_paid');
+        //$totalOutstanding = round($totalAssessed - $totalCollected, 2);
+                $totalAssessed    = MeetingAttendance::sum('fine_amount');
+        $totalCollected   = MeetingAttendance::sum('fine_paid');
+        $totalOutstanding = round(
+            MeetingAttendance::whereIn('fine_status', ['unpaid', 'partial'])
+                ->selectRaw('COALESCE(SUM(fine_amount - fine_paid), 0) as due')
+                ->value('due') ?? 0,
+            2
+        );
 
         return view('governance.fines', compact(
             'fines',
