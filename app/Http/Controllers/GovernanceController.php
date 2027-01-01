@@ -713,6 +713,60 @@ class GovernanceController extends Controller
         return back()->with('success', 'Attendance fine waived and logged to audit trail.');
     }
 
+        /**
+     * Global Action Items & Committee Tasks Tracker (/governance/action-items)
+     */
+    public function actionItemsLedger(Request $request)
+    {
+        $status   = $request->input('status', 'open');
+        $priority = $request->input('priority');
+        $search   = $request->input('search');
+
+        $query = MeetingActionItem::with(['meeting', 'assignee']);
+
+        if ($status && $status !== 'ALL') {
+            if ($status === 'open') {
+                $query->where('status', '!=', 'completed');
+            } else {
+                $query->where('status', $status);
+            }
+        }
+
+        if ($priority && $priority !== 'ALL') {
+            $query->where('priority', $priority);
+        }
+
+        if ($search) {
+            $query->where(function ($q) use ($search) {
+                $q->where('task_title', 'like', "%{$search}%")
+                  ->orWhereHas('assignee', fn($aq) => $aq->where('firstname', 'like', "%{$search}%")->orWhere('lastname', 'like', "%{$search}%"));
+            });
+        }
+
+        $items = $query->orderByRaw("CASE WHEN status = 'completed' THEN 1 ELSE 0 END")
+            ->orderBy('due_date')
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString();
+
+        $totalTasks     = MeetingActionItem::count();
+        $openTasks      = MeetingActionItem::where('status', '!=', 'completed')->count();
+        $completedTasks = MeetingActionItem::where('status', 'completed')->count();
+        $overdueTasks   = MeetingActionItem::where('status', '!=', 'completed')
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<', now()->toDateString())
+            ->count();
+
+        return view('governance.action_items', compact(
+            'items',
+            'totalTasks',
+            'openTasks',
+            'completedTasks',
+            'overdueTasks'
+        ));
+    }
+
+
     /**
      * Export Signed-Ready Official Minutes PDF via DomPDF.
      */
@@ -727,8 +781,12 @@ class GovernanceController extends Controller
             'secretary',
         ]);
 
-        $brandingTitle = Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA GOVERNANCE & MINUTES RECORD';
+        //$brandingTitle = Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA GOVERNANCE & MINUTES RECORD';
+        $rawTitle      = Setting::where('key', 'statement_branding_title')->value('value') ?? 'CHAMA YETU';
+        $chamaName     = trim(explode('-', $rawTitle)[0]) ?: 'CHAMA YETU';
+        $brandingTitle = strtoupper($chamaName) . ' — SECRETARIAT & GOVERNANCE RECORD';
         $currency      = Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
+        //$currency      = Setting::where('key', 'reporting_currency')->value('value') ?? 'KES';
 
         $pdf = Pdf::loadView('governance.exports.minutes_pdf', compact(
             'meeting',

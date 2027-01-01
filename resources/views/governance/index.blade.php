@@ -46,11 +46,12 @@
             <div class="text-[11px] text-gray-500 mt-1">Awaiting finalization</div>
         </div>
 
-        <div class="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm">
-            <div class="text-xs font-bold uppercase tracking-wider text-purple-500">Open Action Items</div>
+        <a href="{{ route('governance.actions.index') }}" class="bg-white rounded-2xl p-5 border border-purple-100 shadow-sm hover:border-purple-300 transition block">
+            <div class="text-xs font-bold uppercase tracking-wider text-purple-600">Open Action Items</div>
             <div class="text-2xl font-extrabold text-purple-700 mt-2">{{ number_format($openActionItems) }}</div>
-            <div class="text-[11px] text-gray-500 mt-1">Pending committee tasks</div>
-        </div>
+            <div class="text-[11px] text-purple-600 font-semibold mt-1">Click to track & complete &rarr;</div>
+        </a>
+
 
         <a href="{{ route('governance.fines.index') }}" class="bg-white rounded-2xl p-5 border border-amber-100 shadow-sm hover:border-amber-300 transition block">
             <div class="text-xs font-bold uppercase tracking-wider text-amber-600">Unpaid Attendance Fines</div>

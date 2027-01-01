@@ -280,6 +280,7 @@ Route::middleware(['auth'])->group(function () {
             // Read-Only Command Hub & Fines Ledger -> All 4 Governance Roles
             Route::get('/', [\App\Http\Controllers\GovernanceController::class, 'index'])->name('index');
             Route::get('/fines-ledger', [\App\Http\Controllers\GovernanceController::class, 'finesLedger'])->name('fines.index');
+            Route::get('/action-items', [\App\Http\Controllers\GovernanceController::class, 'actionItemsLedger'])->name('actions.index');
 
             // Create / Edit / Minutes / Roll Call / Finalize -> Admin & Secretary Only
             Route::middleware('role:admin|secretary')->group(function () {
