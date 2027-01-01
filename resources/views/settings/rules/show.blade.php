@@ -184,6 +184,42 @@
 
     </div>
 
+            {{-- CARD 4: GOVERNANCE & SITTINGS RULES --}}
+    @php
+        $activeMemberCount = \App\Models\Borrower::where('borrower_status', 'active')->count();
+        $quorumPctVal      = (int) ($rule->quorum_percentage ?? 50);
+        $quorumHeadcount   = max(1, (int) ceil(($activeMemberCount * $quorumPctVal) / 100));
+    @endphp
+    <div class="bg-white rounded-xl shadow border border-gray-100 p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+            <div>
+                <h3 class="font-bold text-gray-800 text-sm">Governance &amp; Sittings Rules</h3>
+                <p class="text-[11px] text-gray-400">Quorum thresholds &amp; roll-call penalty deterrents</p>
+            </div>
+            <span class="text-xl">🏛️</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex justify-between items-center">
+                <span class="text-gray-500">Sitting Quorum Threshold:</span>
+                <span class="font-mono font-black text-indigo-700">{{ $quorumPctVal }}%</span>
+            </div>
+            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex justify-between items-center">
+                <span class="text-gray-500">Sitting Lateness Fine:</span>
+                <span class="font-mono font-bold text-amber-700">KES {{ number_format($rule->meeting_lateness_fine ?? 100, 2) }}</span>
+            </div>
+            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex justify-between items-center">
+                <span class="text-gray-500">Unexcused Absence Fine:</span>
+                <span class="font-mono font-black text-red-600">KES {{ number_format($rule->meeting_absence_fine ?? 250, 2) }}</span>
+            </div>
+        </div>
+
+        <div class="p-3 bg-indigo-50/60 border border-indigo-100 rounded-xl text-[11px] text-indigo-900 leading-relaxed">
+            <strong>Quorum Benchmark:</strong> With <strong>{{ $activeMemberCount }}</strong> currently active members, a <strong>{{ $quorumPctVal }}%</strong> threshold requires at least <strong>{{ $quorumHeadcount }} members</strong> present or late to constitute a valid sitting.
+        </div>
+    </div>
+
+
     {{-- POLICY CHANGE AUDIT HISTORY --}}
     <div class="bg-white rounded-xl shadow border border-gray-100 overflow-hidden">
         <div class="p-4 bg-gray-50/80 border-b flex items-center justify-between">
