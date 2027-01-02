@@ -58,7 +58,7 @@
     {{-- FINES TABLE --}}
     <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-100 text-xs">
+            <table class="w-full divide-y divide-gray-100 text-xs">
                 <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
                     <tr>
                         <th class="px-4 py-3 text-left">Member</th>

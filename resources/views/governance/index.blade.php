@@ -98,11 +98,11 @@
     {{-- SITTINGS TABLE --}}
     <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-100 text-xs">
+                        <table class="w-full divide-y divide-gray-100 text-xs">
                 <thead class="bg-gray-50 text-gray-500 uppercase font-bold tracking-wider">
                     <tr>
-                        <th class="px-5 py-3.5 text-left">Sitting # & Title</th>
-                        <th class="px-5 py-3.5 text-left">Date & Venue</th>
+                        <th class="px-5 py-3.5 text-left w-1/3">Sitting # &amp; Title</th>
+                        <th class="px-5 py-3.5 text-left w-1/4">Date, Time &amp; Venue</th>
                         <th class="px-5 py-3.5 text-center">Quorum</th>
                         <th class="px-5 py-3.5 text-center">Resolutions / Tasks</th>
                         <th class="px-5 py-3.5 text-center">Status</th>
@@ -112,27 +112,39 @@
                 <tbody class="divide-y divide-gray-100 bg-white">
                     @forelse($meetings as $meeting)
                         <tr class="hover:bg-gray-50/70 transition">
+                            {{-- SIT-2027-001 | REGULAR above Meeting Title --}}
                             <td class="px-5 py-4">
-                                <div class="font-bold text-indigo-600">{{ $meeting->sitting_number ?? 'SIT-' . $meeting->id }}</div>
+                                <div class="flex items-center gap-1.5 text-[11px] font-bold">
+                                    <span class="text-indigo-600 font-mono">{{ $meeting->sitting_number ?? 'SIT-' . $meeting->id }}</span>
+                                    <span class="text-gray-300">|</span>
+                                    <span class="uppercase text-gray-500 tracking-wide">{{ str_replace('_', ' ', $meeting->meeting_type) }}</span>
+                                </div>
                                 <div class="font-extrabold text-gray-900 text-sm mt-0.5">{{ $meeting->title }}</div>
-                                <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-gray-100 text-gray-600">
-                                    {{ str_replace('_', ' ', $meeting->meeting_type) }}
-                                </span>
                             </td>
 
+                            {{-- Date | Time | Mode above Venue / Link --}}
                             <td class="px-5 py-4">
-                                <div class="font-bold text-gray-800">{{ $meeting->meeting_date->format('d M Y') }}</div>
-                                <div class="text-gray-500 mt-0.5">
-                                    {{ $meeting->start_time ? \Carbon\Carbon::parse($meeting->start_time)->format('h:i A') : 'Time TBD' }}
-                                    &bull; {{ ucfirst($meeting->location_type) }}
+                                <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold text-gray-800">
+                                    <span>{{ $meeting->meeting_date->format('d M Y') }}</span>
+                                    <span class="text-gray-300">|</span>
+                                    <span class="text-gray-600 font-semibold">
+                                        {{ $meeting->start_time ? \Carbon\Carbon::parse($meeting->start_time)->format('h:i A') : 'Time TBD' }}
+                                    </span>
+                                    <span class="text-gray-300">|</span>
+                                    <span class="text-indigo-600">{{ ucfirst($meeting->location_type) }}</span>
                                 </div>
                                 @if($meeting->venue_or_link)
-                                    <div class="text-[11px] text-gray-400 truncate max-w-[200px]">{{ $meeting->venue_or_link }}</div>
+                                    <div class="text-[11px] text-gray-400 mt-0.5 truncate max-w-xs">{{ $meeting->venue_or_link }}</div>
                                 @endif
                             </td>
 
-                            <td class="px-5 py-4 text-center">
-                                <div class="font-bold text-gray-900">{{ $meeting->present_count }} / {{ $meeting->quorum_required }}</div>
+                            {{-- Quorum Verification --}}
+                            <td class="px-5 py-4 text-center whitespace-nowrap">
+                                <div class="font-extrabold text-gray-900">
+    {{ $meeting->present_count }} / {{ $meeting->attendances->count() }}
+    <span class="text-[10px] font-semibold text-gray-500">(Min {{ $meeting->quorum_required }})</span>
+</div>
+
                                 @if($meeting->quorum_met)
                                     <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">QUORUM MET</span>
                                 @else
@@ -140,12 +152,14 @@
                                 @endif
                             </td>
 
-                            <td class="px-5 py-4 text-center">
+                            {{-- Resolutions & Tasks --}}
+                            <td class="px-5 py-4 text-center whitespace-nowrap">
                                 <div class="font-semibold text-gray-700">{{ $meeting->resolutions_count }} Resolutions</div>
                                 <div class="text-[11px] text-purple-600 font-semibold mt-0.5">{{ $meeting->pending_actions_count }} Open Tasks</div>
                             </td>
 
-                            <td class="px-5 py-4 text-center">
+                            {{-- Status --}}
+                            <td class="px-5 py-4 text-center whitespace-nowrap">
                                 @php
                                     $badge = match($meeting->status) {
                                         'finalized'   => 'bg-emerald-100 text-emerald-800',
@@ -159,14 +173,15 @@
                                 </span>
                             </td>
 
+                            {{-- Actions pushed to far right --}}
                             <td class="px-5 py-4 text-right space-x-2 whitespace-nowrap">
                                 <a href="{{ route('governance.show', $meeting) }}"
-                                   class="inline-flex items-center px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 font-bold hover:bg-indigo-100 transition">
+                                   class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 font-bold hover:bg-indigo-100 transition">
                                     Open Sitting
                                 </a>
 
                                 <a href="{{ route('governance.minutes.pdf', $meeting) }}"
-                                   class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-gray-100 text-gray-700 font-bold hover:bg-gray-200 transition"
+                                   class="inline-flex items-center px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 font-bold hover:bg-gray-200 transition"
                                    title="Download Minutes PDF">
                                     PDF
                                 </a>
@@ -181,6 +196,7 @@
                     @endforelse
                 </tbody>
             </table>
+
         </div>
 
         @if($meetings->hasPages())

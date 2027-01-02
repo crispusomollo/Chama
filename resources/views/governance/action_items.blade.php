@@ -69,18 +69,19 @@
     {{-- TASKS TABLE --}}
     <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-100 text-xs">
+                        <table class="w-full divide-y divide-gray-100 text-xs">
                 <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
                     <tr>
-                        <th class="px-4 py-3 text-left">Action Task</th>
-                        <th class="px-4 py-3 text-left">Sitting</th>
-                        <th class="px-4 py-3 text-left">Assigned Member</th>
-                        <th class="px-4 py-3 text-center">Due Date</th>
-                        <th class="px-4 py-3 text-center">Priority</th>
-                        <th class="px-4 py-3 text-center">Status</th>
-                        <th class="px-4 py-3 text-right">Action</th>
+                        <th class="px-5 py-3.5 text-left w-1/3">Action Task</th>
+                        <th class="px-5 py-3.5 text-left">Sitting</th>
+                        <th class="px-5 py-3.5 text-left">Assigned Member</th>
+                        <th class="px-5 py-3.5 text-center">Due Date</th>
+                        <th class="px-5 py-3.5 text-center">Priority</th>
+                        <th class="px-5 py-3.5 text-center">Status</th>
+                        <th class="px-5 py-3.5 text-right">Action</th>
                     </tr>
                 </thead>
+
                 <tbody class="divide-y divide-gray-100">
                     @forelse($items as $item)
                         @php
@@ -131,7 +132,7 @@
                                 @endif
                             </td>
 
-                            <td class="px-4 py-3.5 text-right whitespace-nowrap">
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                 @hasanyrole('admin|secretary|treasurer')
                                     <form method="POST" action="{{ route('governance.actions.toggle', $item) }}" class="inline">
                                         @csrf @method('PATCH')

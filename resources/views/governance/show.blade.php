@@ -138,17 +138,18 @@
         <form method="POST" action="{{ route('governance.attendance.save', $meeting) }}">
             @csrf
             <div class="overflow-x-auto border border-gray-100 rounded-xl">
-                <table class="min-w-full divide-y divide-gray-100 text-xs">
-                    <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
-                        <tr>
-                            <th class="px-4 py-3 text-left">Member</th>
-                            <th class="px-4 py-3 text-left">Attendance Status</th>
-                            <th class="px-4 py-3 text-left">Arrival Time</th>
-                            <th class="px-4 py-3 text-left">Apology / Notes</th>
-                            <th class="px-4 py-3 text-right">Fine Obligation</th>
-                            <th class="px-4 py-3 text-center">Fine Status</th>
-                        </tr>
-                    </thead>
+                <table class="w-full divide-y divide-gray-100 text-xs">
+    <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
+        <tr>
+            <th class="px-5 py-3 text-left">Member</th>
+            <th class="px-5 py-3 text-left">Attendance Status</th>
+            <th class="px-5 py-3 text-center">Arrival Time</th>
+            <th class="px-5 py-3 text-left w-1/3">Apology / Notes</th>
+            <th class="px-5 py-3 text-right">Fine Obligation</th>
+            <th class="px-5 py-3 text-right">Fine Status</th>
+        </tr>
+    </thead>
+
                     <tbody class="divide-y divide-gray-100 bg-white">
                         @foreach($meeting->attendances as $att)
                             <tr>
@@ -195,7 +196,7 @@
                                     {{ $att->fine_amount > 0 ? $currency . ' ' . number_format($att->fine_amount, 2) : '—' }}
                                 </td>
 
-                                <td class="px-4 py-3 text-center">
+                                <td class="px-4 py-3 text-right">
                                     @if($att->fine_status === 'none' || $att->fine_amount <= 0)
                                         <span class="text-gray-400">—</span>
                                     @elseif($att->fine_status === 'paid')
@@ -367,16 +368,17 @@
         @endhasanyrole
 
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <table class="min-w-full divide-y divide-gray-100 text-xs">
-                <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
-                    <tr>
-                        <th class="px-4 py-3 text-left">Code & Motion</th>
-                        <th class="px-4 py-3 text-left">Proposer / Seconder</th>
-                        <th class="px-4 py-3 text-center">Vote Tally (For / Against / Abstain)</th>
-                        <th class="px-4 py-3 text-center">Outcome</th>
-                        <th class="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                </thead>
+            <table class="w-full divide-y divide-gray-100 text-xs">
+    <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
+        <tr>
+            <th class="px-5 py-3 text-left w-2/5">Code &amp; Motion</th>
+            <th class="px-5 py-3 text-left">Proposer / Seconder</th>
+            <th class="px-5 py-3 text-center">Vote Tally (For / Against / Abstain)</th>
+            <th class="px-5 py-3 text-center">Outcome</th>
+            <th class="px-5 py-3 text-right">Actions</th>
+        </tr>
+    </thead>
+
                 <tbody class="divide-y divide-gray-100">
                     @forelse($meeting->resolutions as $res)
                         <tr>
@@ -487,17 +489,18 @@
         @endhasanyrole
 
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <table class="min-w-full divide-y divide-gray-100 text-xs">
-                <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
-                    <tr>
-                        <th class="px-4 py-3 text-left">Task</th>
-                        <th class="px-4 py-3 text-left">Assignee</th>
-                        <th class="px-4 py-3 text-center">Due Date</th>
-                        <th class="px-4 py-3 text-center">Priority</th>
-                        <th class="px-4 py-3 text-center">Status</th>
-                        <th class="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                </thead>
+            <table class="w-full divide-y divide-gray-100 text-xs">
+    <thead class="bg-gray-50 text-gray-500 uppercase font-bold">
+        <tr>
+            <th class="px-5 py-3 text-left w-2/5">Task</th>
+            <th class="px-5 py-3 text-left">Assignee</th>
+            <th class="px-5 py-3 text-center">Due Date</th>
+            <th class="px-5 py-3 text-center">Priority</th>
+            <th class="px-5 py-3 text-center">Status</th>
+            <th class="px-5 py-3 text-right">Actions</th>
+        </tr>
+    </thead>
+
                 <tbody class="divide-y divide-gray-100">
                     @forelse($meeting->actionItems as $item)
                         <tr>
