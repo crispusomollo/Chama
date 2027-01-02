@@ -75,6 +75,7 @@
                 <li>✔ Spatie Roles &amp; Permissions (`roles`)</li>
                 <li>✔ Chama System Policy Rules (`system_rules`)</li>
                 <li>✔ Reports Branding &amp; Credit Scoring Settings (`settings`)</li>
+                <li>✔ Database Schema Migrations &amp; Indexes (`migrations`)</li>
                 <li>✔ Automatic Pre-Reset SQLite Safety Backup</li>
             </ul>
         </div>
