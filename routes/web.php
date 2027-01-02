@@ -347,6 +347,11 @@ Route::middleware(['auth'])->group(function () {
     
         // NEW DISASTER RECOVERY RESTORATION POST NODE
         Route::post('/backup/restore', [SettingsController::class, 'restoreDatabaseEngine'])->name('settings.backup.restore');
+        
+        Route::post('/backup/snapshot', [SettingsController::class, 'createServerSnapshot'])->name('settings.backup.snapshot');
+        Route::get('/backup/file/{filename}', [SettingsController::class, 'downloadStoredBackup'])
+            ->where('filename', '[A-Za-z0-9._-]+')
+            ->name('settings.backup.download_file');
 
         Route::get('/backup/reset-console', [SettingsController::class, 'resetConsoleIndex'])
             ->name('settings.backup.reset_console')

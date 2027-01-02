@@ -25,12 +25,7 @@
 
 
     {{-- DYNAMIC OPERATIONAL NOTIFICATION CHIPS --}}
-    @if(session('success'))
-        <div class="p-3.5 bg-green-50 border border-green-200 text-green-700 text-xs font-bold rounded-xl shadow-3xs">
-            {{ session('success') }}
-        </div>
-    @endif
-
+    
     @if(session('error'))
         <div class="p-3.5 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl shadow-3xs">
             {{ session('error') }}
@@ -57,11 +52,19 @@
                         <strong>Core System Security Protocol:</strong> Database backup extraction downloads sensitive financial transaction records, ledger points, and member contact lists. Ensure downloaded files are encrypted and stored in secure, private offline locations.
                     </div>
                 </div>
-                <div class="pt-6 border-t border-gray-100 mt-6">
+                                <div class="pt-6 border-t border-gray-100 mt-6 flex flex-wrap items-center gap-3">
                     <a href="{{ route('settings.backup.download') }}" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-3 rounded-xl shadow-sm transition inline-flex items-center gap-2">
-                        Execute & Download New Database Backup
+                        Execute &amp; Download New Database Backup
                     </a>
+
+                    <form method="POST" action="{{ route('settings.backup.snapshot') }}" class="inline">
+                        @csrf
+                        <button type="submit" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs px-4 py-3 rounded-xl transition inline-flex items-center gap-1.5">
+                            📌 Save Server Snapshot Now
+                        </button>
+                    </form>
                 </div>
+
             </div>
 
             <!-- MODULE 2: SECURE DISASTER RECOVERY ROLLBACK ENGINE -->
@@ -118,16 +121,21 @@
                 </div>
                 <div class="space-y-2 max-h-[220px] overflow-y-auto pr-1">
                     @forelse($historicalLogsList as $log)
-                        <div class="p-2 bg-slate-50 hover:bg-slate-100/70 border border-slate-100 rounded-lg flex flex-col gap-0.5 text-[10px] transition">
-                            <div class="flex items-center justify-between font-mono font-bold text-slate-700">
-                                <span class="truncate max-w-[140px]" title="{{ $log->file_name }}">{{ $log->file_name }}</span>
-                                <span class="text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded text-[9px] font-sans">{{ $log->file_size }}</span>
+                                                <div class="p-2 bg-slate-50 hover:bg-slate-100/70 border border-slate-100 rounded-lg flex flex-col gap-0.5 text-[10px] transition">
+                            <div class="flex items-center justify-between font-mono font-bold text-slate-700 gap-2">
+                                <a href="{{ route('settings.backup.download_file', $log->file_name) }}"
+                                   class="truncate max-w-[140px] text-indigo-700 hover:underline"
+                                   title="Download {{ $log->file_name }}">
+                                    {{ $log->file_name }}
+                                </a>
+                                <span class="text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded text-[9px] font-sans shrink-0">{{ $log->file_size }}</span>
                             </div>
                             <div class="flex justify-between items-center text-gray-400 text-[9px] mt-0.5 font-medium">
-                                <span>Execution status: Successful</span>
+                                <span>Click filename to download</span>
                                 <span class="font-mono">{{ $log->logged_at }}</span>
                             </div>
                         </div>
+
                     @empty
                         <p class="text-[10px] text-gray-400 italic text-center py-4">No automated scheduled backup snapshots discovered inside disk memory slots yet.</p>
                     @endforelse

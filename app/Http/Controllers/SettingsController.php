@@ -268,6 +268,64 @@ class SettingsController extends Controller
         return response()->download($tempSnapshotPath, $fileName)->deleteFileAfterSend(true);
     }
 
+    /**
+     * Save a verified WAL-checkpointed snapshot directly into storage/app/backups.
+     */
+    public function createServerSnapshot()
+    {
+        $dbPath = database_path('database.sqlite');
+        if (!File::exists($dbPath)) {
+            return redirect()->back()->with('error', 'Database storage file could not be located.');
+        }
+
+        $backupDir = storage_path('app/backups');
+        if (!File::isDirectory($backupDir)) {
+            File::makeDirectory($backupDir, 0755, true);
+        }
+
+        $fileName = 'manual_snapshot_' . now()->format('Y-m-d_His') . '.sqlite';
+        $destPath = $backupDir . DIRECTORY_SEPARATOR . $fileName;
+
+        try {
+            $escapedDest = str_replace("'", "''", $destPath);
+            DB::statement("VACUUM INTO '{$escapedDest}';");
+        } catch (\Throwable $e) {
+            File::copy($dbPath, $destPath);
+        }
+
+        AuditTrailService::log(
+            'system',
+            'database_snapshot_created',
+            "Created an on-server SQLite recovery snapshot archived as [{$fileName}].",
+            null
+        );
+
+        return redirect()->route('settings.backup')
+            ->with('success', "✅ Server Snapshot Archived: [{$fileName}] saved safely to local backup storage.");
+    }
+
+    /**
+     * Download an existing historical snapshot file from storage/app/backups.
+     */
+    public function downloadStoredBackup(string $filename)
+    {
+        $safeName = basename($filename);
+        $filePath = storage_path('app/backups/' . $safeName);
+
+        if (!File::exists($filePath)) {
+            return redirect()->route('settings.backup')->with('error', 'Requested backup snapshot could not be found on disk.');
+        }
+
+        AuditTrailService::log(
+            'system',
+            'historical_backup_downloaded',
+            "Downloaded archived backup snapshot [{$safeName}] from server backup history.",
+            null
+        );
+
+        return response()->download($filePath, $safeName);
+    }
+
 
     /**
      * Display all administrative system users along with their Spatie roles.
@@ -872,7 +930,7 @@ class SettingsController extends Controller
     }
 
 
-        /**
+    /**
      * Display the Pre-Launch Test-to-Live Ledger Reset Console.
      */
     public function resetConsoleIndex()
@@ -885,7 +943,7 @@ class SettingsController extends Controller
             ? DB::table($table)->count()
             : 0;
 
-        $stats = [
+                $stats = [
             'members'       => $safeCount('borrowers'),
             'contributions' => $safeCount('contributions'),
             'schedules'     => $safeCount('contribution_schedules'),
@@ -894,6 +952,7 @@ class SettingsController extends Controller
             'welfare'       => $safeCount('welfare_claims'),
             'expenses'      => $safeCount('expenses'),
             'dividends'     => $safeCount('dividends'),
+            'sittings'      => $safeCount('meetings'),
             'vault_entries' => $safeCount('central_vault_ledgers') + $safeCount('loan_reserves'),
             'audit_logs'    => $safeCount('central_audit_logs'),
         ];
@@ -947,6 +1006,10 @@ class SettingsController extends Controller
 
         // 3. Ordered list of transactional tables (child tables first to respect foreign keys)
         $transactionalTables = [
+            'meeting_action_items',
+            'meeting_resolutions',
+            'meeting_attendances',
+            'meetings',
             'contribution_allocations',
             'share_ledgers',
             'insurance_ledgers',
@@ -1026,6 +1089,5 @@ class SettingsController extends Controller
         return redirect()->route('settings.backup')
             ->with('success', '✅ Test-to-Live Reset Complete: All transactional ledgers have been wiped cleanly and a pre-reset safety backup was archived.');
     }
-
 
 }

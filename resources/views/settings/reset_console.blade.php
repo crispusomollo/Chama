@@ -37,7 +37,7 @@
             <p class="text-[11px] text-gray-400">All financial ledgers below will be cleared together so vault balances, shares, and schedules stay 100% synchronized at zero.</p>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
+                <div class="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
             <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Members</span>
                 <span class="text-lg font-black font-mono text-indigo-700">{{ number_format($stats['members']) }}</span>
@@ -58,7 +58,12 @@
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Vault Entries</span>
                 <span class="text-lg font-black font-mono text-gray-800">{{ number_format($stats['vault_entries']) }}</span>
             </div>
+            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span class="text-[10px] font-bold text-gray-400 uppercase block">Sittings</span>
+                <span class="text-lg font-black font-mono text-purple-700">{{ number_format($stats['sittings'] ?? 0) }}</span>
+            </div>
         </div>
+
     </div>
 
     {{-- WHAT IS PRESERVED VS WHAT IS CLEARED --}}
@@ -81,6 +86,7 @@
                 <li>✖ Loans, Repayment Schedules &amp; Receipts</li>
                 <li>✖ Central Vault, Loan Reserve &amp; Expenses Ledgers</li>
                 <li>✖ Welfare Claims, Dividends &amp; Investments</li>
+                <li>✖ Governance Sittings, Roll Calls, Fines, Resolutions &amp; Tasks</li>
                 <li>✖ Old Audit &amp; Notification Logs (Receipt counter resets to 1001)</li>
             </ul>
         </div>
