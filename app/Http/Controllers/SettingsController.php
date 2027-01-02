@@ -974,6 +974,7 @@ class SettingsController extends Controller
             'admin_password'    => 'required|string',
             'confirmation_text' => 'required|string|in:RESET LEDGERS',
             'wipe_members'      => 'nullable|boolean',
+            'wipe_rules' => 'nullable|boolean',
         ], [
             'confirmation_text.in' => 'You must type RESET LEDGERS exactly in uppercase to authorize the wipe.',
         ]);
@@ -984,6 +985,7 @@ class SettingsController extends Controller
         }
 
         $wipeMembers = $request->boolean('wipe_members', false);
+        $wipeRules = $request->boolean('wipe_rules', false);
 
         // 2. Mandatory Pre-Reset Safety Snapshot
         $activeDbPath = database_path('database.sqlite');
@@ -1034,10 +1036,15 @@ class SettingsController extends Controller
             'member_notifications',
             'central_audit_logs',
             'audit_logs',
+            'system_rules',
         ];
 
         if ($wipeMembers) {
             $transactionalTables[] = 'borrowers';
+        }
+
+        if ($wipeRules) {
+            $transactionalTables[] = 'system_rules';
         }
 
         DB::statement('PRAGMA foreign_keys = OFF;');
@@ -1079,12 +1086,19 @@ class SettingsController extends Controller
             // Safe to ignore if locked
         }
 
+        $scopeNotes = [
+            'transactional ledgers cleared',
+            $wipeMembers ? 'member profiles cleared' : 'member profiles preserved',
+            $wipeRules ? 'system policy rules cleared' : 'system policy rules preserved',
+        ];
+
         AuditTrailService::log(
             'system',
             'test_to_live_ledger_reset',
-            'Executed atomic Test-to-Live Ledger Reset (' . ($wipeMembers ? 'all ledgers + member profiles cleared' : 'all ledgers cleared; member profiles preserved') . "). Safety snapshot saved as [{$safetyName}].",
+            'Executed atomic Test-to-Live Ledger Reset (' . implode('; ', $scopeNotes) . "). Safety snapshot saved as [{$safetyName}].",
             null
         );
+
 
         return redirect()->route('settings.backup')
             ->with('success', '✅ Test-to-Live Reset Complete: All transactional ledgers have been wiped cleanly and a pre-reset safety backup was archived.');

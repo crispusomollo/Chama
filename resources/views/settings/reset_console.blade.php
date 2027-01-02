@@ -37,30 +37,30 @@
             <p class="text-[11px] text-gray-400">All financial ledgers below will be cleared together so vault balances, shares, and schedules stay 100% synchronized at zero.</p>
         </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
-            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <div class="flex flex-wrap gap-2.5 text-center">
+            <div class="flex-1 min-w-[110px] py-2.5 px-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Members</span>
-                <span class="text-lg font-black font-mono text-indigo-700">{{ number_format($stats['members']) }}</span>
+                <span class="text-base font-black font-mono text-indigo-700">{{ number_format($stats['members']) }}</span>
             </div>
-            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <div class="flex-1 min-w-[110px] py-2.5 px-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Contributions</span>
-                <span class="text-lg font-black font-mono text-gray-800">{{ number_format($stats['contributions']) }}</span>
+                <span class="text-base font-black font-mono text-gray-800">{{ number_format($stats['contributions']) }}</span>
             </div>
-            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <div class="flex-1 min-w-[110px] py-2.5 px-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Loans</span>
-                <span class="text-lg font-black font-mono text-gray-800">{{ number_format($stats['loans']) }}</span>
+                <span class="text-base font-black font-mono text-gray-800">{{ number_format($stats['loans']) }}</span>
             </div>
-            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <div class="flex-1 min-w-[110px] py-2.5 px-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Repayments</span>
-                <span class="text-lg font-black font-mono text-gray-800">{{ number_format($stats['repayments']) }}</span>
+                <span class="text-base font-black font-mono text-gray-800">{{ number_format($stats['repayments']) }}</span>
             </div>
-            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <div class="flex-1 min-w-[110px] py-2.5 px-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Vault Entries</span>
-                <span class="text-lg font-black font-mono text-gray-800">{{ number_format($stats['vault_entries']) }}</span>
+                <span class="text-base font-black font-mono text-gray-800">{{ number_format($stats['vault_entries']) }}</span>
             </div>
-            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <div class="flex-1 min-w-[110px] py-2.5 px-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Sittings</span>
-                <span class="text-lg font-black font-mono text-purple-700">{{ number_format($stats['sittings'] ?? 0) }}</span>
+                <span class="text-base font-black font-mono text-purple-700">{{ number_format($stats['sittings'] ?? 0) }}</span>
             </div>
         </div>
 
@@ -100,15 +100,28 @@
               class="space-y-4">
             @csrf
 
-            <div class="p-3.5 bg-gray-50 border border-gray-200 rounded-xl">
-                <label class="flex items-start gap-2.5 cursor-pointer text-xs">
-                    <input type="checkbox" name="wipe_members" value="1" class="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500">
-                    <div>
-                        <span class="font-bold text-gray-800 block">Also delete all Member Profiles (`borrowers`)</span>
-                        <span class="text-[11px] text-gray-500">Leave unchecked if you already imported your real chama members and only want to zero out test transactions. Check this box if your member list also contains dummy test names.</span>
-                    </div>
-                </label>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="p-3.5 bg-gray-50 border border-gray-200 rounded-xl">
+                    <label class="flex items-start gap-2.5 cursor-pointer text-xs">
+                        <input type="checkbox" name="wipe_members" value="1" class="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500">
+                        <div>
+                            <span class="font-bold text-gray-800 block">Also delete Member Profiles (`borrowers`)</span>
+                            <span class="text-[11px] text-gray-500">Leave unchecked if real chama members are already imported; check if member profiles are dummy test data.</span>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="p-3.5 bg-gray-50 border border-gray-200 rounded-xl">
+                    <label class="flex items-start gap-2.5 cursor-pointer text-xs">
+                        <input type="checkbox" name="wipe_rules" value="1" class="mt-0.5 rounded border-gray-300 text-red-600 focus:ring-red-500">
+                        <div>
+                            <span class="font-bold text-gray-800 block">Also delete System Policy Rules (`system_rules`)</span>
+                            <span class="text-[11px] text-gray-500">Leave unchecked to keep your active contribution &amp; loan rules; check to clear test policy milestones.</span>
+                        </div>
+                    </label>
+                </div>
             </div>
+
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
